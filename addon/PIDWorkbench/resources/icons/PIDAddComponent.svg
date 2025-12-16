@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Add component icon -->
+  <!-- Equipment symbol (tank) -->
+  <ellipse cx="28" cy="20" rx="14" ry="5" fill="none" stroke="#2d5a87" stroke-width="2"/>
+  <path d="M14 20 L14 44 Q14 52 28 52 Q42 52 42 44 L42 20" fill="none" stroke="#2d5a87" stroke-width="2"/>
+  <!-- Plus sign -->
+  <circle cx="50" cy="50" r="12" fill="#27ae60"/>
+  <path d="M50 42 L50 58 M42 50 L58 50" stroke="#ffffff" stroke-width="3"/>
+</svg>

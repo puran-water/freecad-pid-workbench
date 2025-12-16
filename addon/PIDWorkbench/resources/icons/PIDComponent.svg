@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Equipment/Component icon - Pump symbol -->
+  <circle cx="32" cy="32" r="20" fill="none" stroke="#2d5a87" stroke-width="3"/>
+  <path d="M12 32 L32 12 L52 32" fill="none" stroke="#2d5a87" stroke-width="3"/>
+  <!-- Nozzle ports -->
+  <circle cx="12" cy="32" r="4" fill="#e74c3c"/>
+  <circle cx="52" cy="32" r="4" fill="#27ae60"/>
+</svg>

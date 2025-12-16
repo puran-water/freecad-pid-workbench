@@ -1,0 +1,12 @@
+{
+  "name": "pid-layout-service",
+  "version": "0.1.0",
+  "description": "Node worker wrapping elkjs for PIDWorkbench layout",
+  "main": "elk_worker.js",
+  "scripts": {
+    "layout": "node elk_worker.js"
+  },
+  "dependencies": {
+    "elkjs": "^0.9.0"
+  }
+}

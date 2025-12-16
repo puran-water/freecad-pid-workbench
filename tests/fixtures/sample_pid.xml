@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Sample Proteus XML 4.2 P&ID for testing
+Contains: Feed Tank (TK-101), Pump (P-101), Product Tank (TK-102)
+Piping: TK-101 -> P-101 -> TK-102
+-->
+<PlantModel xmlns="http://www.DEXPI.org/schemas/DEXPI/1-2"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            SchemaVersion="4.2">
+
+  <PlantInformation>
+    <UniversalID>SAMPLE-PID-001</UniversalID>
+    <Date>2024-12-15</Date>
+    <Originator>FreeCAD PID Workbench Test</Originator>
+    <Description>Sample P&amp;ID for unit testing</Description>
+  </PlantInformation>
+
+  <Drawing>
+    <Extent>
+      <Min X="0" Y="0"/>
+      <Max X="1000" Y="700"/>
+    </Extent>
+
+    <!-- Feed Tank TK-101 -->
+    <Equipment ID="EQ-001" TagName="TK-101" ComponentClass="Tank">
+      <Position X="100" Y="350"/>
+      <Nozzle ID="N-001" TagName="TK-101-N1">
+        <Position X="140" Y="350"/>
+      </Nozzle>
+      <GenericAttributes>
+        <GenericAttribute Name="Description" Value="Feed Tank"/>
+        <GenericAttribute Name="Capacity" Value="1000" Units="L"/>
+      </GenericAttributes>
+    </Equipment>
+
+    <!-- Centrifugal Pump P-101 -->
+    <Equipment ID="EQ-002" TagName="P-101" ComponentClass="CentrifugalPump">
+      <Position X="350" Y="350"/>
+      <Nozzle ID="N-002" TagName="P-101-S">
+        <Position X="320" Y="350"/>
+      </Nozzle>
+      <Nozzle ID="N-003" TagName="P-101-D">
+        <Position X="380" Y="350"/>
+      </Nozzle>
+      <GenericAttributes>
+        <GenericAttribute Name="Description" Value="Transfer Pump"/>
+        <GenericAttribute Name="FlowRate" Value="100" Units="L/min"/>
+      </GenericAttributes>
+    </Equipment>
+
+    <!-- Product Tank TK-102 -->
+    <Equipment ID="EQ-003" TagName="TK-102" ComponentClass="Tank">
+      <Position X="600" Y="350"/>
+      <Nozzle ID="N-004" TagName="TK-102-N1">
+        <Position X="560" Y="350"/>
+      </Nozzle>
+      <GenericAttributes>
+        <GenericAttribute Name="Description" Value="Product Tank"/>
+        <GenericAttribute Name="Capacity" Value="2000" Units="L"/>
+      </GenericAttributes>
+    </Equipment>
+
+    <!-- Piping: TK-101 to P-101 -->
+    <PipingNetworkSegment ID="SEG-001" TagName="L-101">
+      <Connection SourceID="N-001" TargetID="N-002"/>
+      <CenterLine>
+        <Coordinate X="140" Y="350"/>
+        <Coordinate X="320" Y="350"/>
+      </CenterLine>
+      <GenericAttributes>
+        <GenericAttribute Name="NominalDiameter" Value="50" Units="mm"/>
+        <GenericAttribute Name="PipeClass" Value="CS150"/>
+      </GenericAttributes>
+    </PipingNetworkSegment>
+
+    <!-- Piping: P-101 to TK-102 -->
+    <PipingNetworkSegment ID="SEG-002" TagName="L-102">
+      <Connection SourceID="N-003" TargetID="N-004"/>
+      <CenterLine>
+        <Coordinate X="380" Y="350"/>
+        <Coordinate X="560" Y="350"/>
+      </CenterLine>
+      <GenericAttributes>
+        <GenericAttribute Name="NominalDiameter" Value="50" Units="mm"/>
+        <GenericAttribute Name="PipeClass" Value="CS150"/>
+      </GenericAttributes>
+    </PipingNetworkSegment>
+
+  </Drawing>
+</PlantModel>

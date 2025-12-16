@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
+  <name>P&amp;ID Workbench</name>
+  <description>Edit DEXPI Process &amp; Instrumentation Diagrams with full round-trip support for Proteus XML 4.2. Import, edit, and export P&amp;ID drawings while preserving topology and layout.</description>
+  <version>0.1.0</version>
+  <date>2024-12-16</date>
+
+  <maintainer email="support@circleh2o.com">Circle H2O LLC</maintainer>
+
+  <license file="LICENSE">AGPL-3.0-or-later</license>
+
+  <url type="website">https://github.com/circleh2o/freecad-pid-workbench</url>
+  <url type="repository" branch="main">https://github.com/circleh2o/freecad-pid-workbench.git</url>
+  <url type="bugtracker">https://github.com/circleh2o/freecad-pid-workbench/issues</url>
+  <url type="readme">https://github.com/circleh2o/freecad-pid-workbench/blob/main/README.md</url>
+  <url type="documentation">https://github.com/circleh2o/freecad-pid-workbench/blob/main/SETUP.md</url>
+
+  <author email="support@circleh2o.com">Circle H2O LLC</author>
+
+  <!-- Icon path relative to repo root -->
+  <icon>addon/PIDWorkbench/resources/icons/PIDWorkbench.svg</icon>
+
+  <!-- FreeCAD version requirements -->
+  <freecadmin>0.21</freecadmin>
+  <pythonmin>3.10</pythonmin>
+
+  <!-- Python dependencies -->
+  <depend optional="false" type="python">pydexpi</depend>
+  <depend optional="false" type="python">lxml</depend>
+  <depend optional="false" type="python">networkx</depend>
+
+  <!-- Tags for categorization -->
+  <tag>Engineering</tag>
+  <tag>P&amp;ID</tag>
+  <tag>DEXPI</tag>
+  <tag>Process</tag>
+  <tag>Piping</tag>
+  <tag>Instrumentation</tag>
+  <tag>Diagram</tag>
+  <tag>XML</tag>
+  <tag>Proteus</tag>
+
+  <content>
+    <workbench>
+      <classname>PIDWorkbench</classname>
+      <!-- Workbench code is under addon/PIDWorkbench/ -->
+      <subdirectory>addon/PIDWorkbench</subdirectory>
+      <icon>addon/PIDWorkbench/resources/icons/PIDWorkbench.svg</icon>
+      <tag>Engineering</tag>
+      <tag>P&amp;ID</tag>
+      <tag>DEXPI</tag>
+    </workbench>
+  </content>
+
+</package>

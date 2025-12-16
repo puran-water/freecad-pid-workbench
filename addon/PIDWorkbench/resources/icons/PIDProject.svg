@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Project folder icon -->
+  <path d="M8 16 L28 16 L32 10 L56 10 L56 54 L8 54 Z" fill="#f4a460" stroke="#8b4513" stroke-width="2"/>
+  <path d="M8 16 L8 54" stroke="#8b4513" stroke-width="2"/>
+  <!-- P&ID label -->
+  <text x="32" y="38" text-anchor="middle" fill="#8b4513" font-size="12" font-weight="bold" font-family="sans-serif">P&amp;ID</text>
+</svg>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Import icon -->
+  <!-- Document -->
+  <path d="M16 8 L40 8 L48 16 L48 56 L16 56 Z" fill="#ecf0f1" stroke="#2d5a87" stroke-width="2"/>
+  <path d="M40 8 L40 16 L48 16" fill="none" stroke="#2d5a87" stroke-width="2"/>
+  <!-- XML label -->
+  <text x="32" y="38" text-anchor="middle" fill="#2d5a87" font-size="10" font-weight="bold" font-family="sans-serif">XML</text>
+  <!-- Import arrow -->
+  <path d="M4 32 L14 32 M10 28 L14 32 L10 36" fill="none" stroke="#27ae60" stroke-width="3"/>
+</svg>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Piping line icon -->
+  <path d="M8 32 L24 32 L24 16 L40 16 L40 48 L56 48" fill="none" stroke="#2d5a87" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- End points -->
+  <circle cx="8" cy="32" r="4" fill="#e74c3c"/>
+  <circle cx="56" cy="48" r="4" fill="#27ae60"/>
+</svg>

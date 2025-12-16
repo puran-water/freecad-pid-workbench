@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Connect ports icon -->
+  <!-- Two ports -->
+  <circle cx="16" cy="32" r="10" fill="#e74c3c" stroke="#c0392b" stroke-width="2"/>
+  <circle cx="48" cy="32" r="10" fill="#27ae60" stroke="#1e8449" stroke-width="2"/>
+  <!-- Connection line -->
+  <path d="M26 32 L38 32" stroke="#2d5a87" stroke-width="3" stroke-dasharray="4,2"/>
+  <!-- Arrow -->
+  <path d="M34 28 L38 32 L34 36" fill="none" stroke="#2d5a87" stroke-width="2"/>
+</svg>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Port/Nozzle icon -->
+  <circle cx="32" cy="32" r="16" fill="#e74c3c" stroke="#c0392b" stroke-width="2"/>
+  <circle cx="32" cy="32" r="8" fill="#ffffff"/>
+  <!-- Direction arrow -->
+  <path d="M32 20 L32 6 M28 10 L32 6 L36 10" fill="none" stroke="#2d5a87" stroke-width="2"/>
+</svg>
