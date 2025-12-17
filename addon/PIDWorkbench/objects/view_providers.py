@@ -315,6 +315,7 @@ class PIDLineViewProvider(_BaseViewProvider):
     """View provider for piping lines.
 
     Renders the line as a polyline following waypoints.
+    Anchors endpoints to connected ports for dynamic updates.
     """
 
     IconName = "PIDLine.svg"
@@ -346,11 +347,11 @@ class PIDLineViewProvider(_BaseViewProvider):
 
     def updateData(self, obj, prop: str) -> None:  # pragma: no cover - FreeCAD runtime hook
         """Update visuals when line properties change."""
-        if prop == "Waypoints":
+        if prop in ("Waypoints", "FromPort", "ToPort"):
             self._update_geometry()
 
     def _update_geometry(self) -> None:  # pragma: no cover - FreeCAD runtime hook
-        """Update the line's visual geometry."""
+        """Update the line's visual geometry, anchoring endpoints to ports."""
         if not coin or not hasattr(self, "coords"):
             return
 
@@ -358,17 +359,29 @@ class PIDLineViewProvider(_BaseViewProvider):
         if not obj:
             return
 
-        waypoints = getattr(obj, "Waypoints", []) or []
+        waypoints = list(getattr(obj, "Waypoints", []) or [])
 
-        if len(waypoints) < 2:
-            # No valid line to draw
-            self.coords.point.setValues(0, 0, [])
-            self.line_set.numVertices.setValue(0)
-            return
+        # Get port world positions for endpoint anchoring
+        from_port = getattr(obj, "FromPort", None)
+        to_port = getattr(obj, "ToPort", None)
 
-        # Convert waypoints to Coin3D coordinates
+        start_point = self._get_port_world_position(from_port)
+        end_point = self._get_port_world_position(to_port)
+
+        # Build polyline: [start] + midpoints + [end]
         points = []
-        for wp in waypoints:
+
+        if start_point:
+            points.append(start_point)
+
+        # Add intermediate waypoints (skip first/last if they're port positions)
+        for i, wp in enumerate(waypoints):
+            # Skip endpoints if we have port positions
+            if i == 0 and start_point:
+                continue
+            if i == len(waypoints) - 1 and end_point:
+                continue
+
             if hasattr(wp, "x"):
                 points.append((wp.x, wp.y, 0))
             elif isinstance(wp, (list, tuple)) and len(wp) >= 2:
@@ -376,9 +389,92 @@ class PIDLineViewProvider(_BaseViewProvider):
             elif isinstance(wp, dict):
                 points.append((wp.get("x", 0), wp.get("y", 0), 0))
 
-        if points:
+        if end_point:
+            points.append(end_point)
+
+        # Fallback: if no points from anchoring, use raw waypoints
+        if not points and waypoints:
+            for wp in waypoints:
+                if hasattr(wp, "x"):
+                    points.append((wp.x, wp.y, 0))
+                elif isinstance(wp, (list, tuple)) and len(wp) >= 2:
+                    points.append((wp[0], wp[1], 0))
+                elif isinstance(wp, dict):
+                    points.append((wp.get("x", 0), wp.get("y", 0), 0))
+
+        if len(points) >= 2:
             self.coords.point.setValues(0, len(points), points)
             self.line_set.numVertices.setValue(len(points))
+        else:
+            self.coords.point.setValues(0, 0, [])
+            self.line_set.numVertices.setValue(0)
+
+    def _get_port_world_position(self, port):  # pragma: no cover - FreeCAD runtime hook
+        """Get port position in world coordinates.
+
+        Args:
+            port: PIDPort FreeCAD object
+
+        Returns:
+            Tuple (x, y, z) in world coordinates, or None if port invalid
+        """
+        if not port:
+            return None
+
+        # Get parent component by DEXPI owner ID
+        owner_id = getattr(port, "DexpiOwnerId", None)
+        if not owner_id:
+            # No owner ID, can't calculate world position
+            local_x = getattr(port, "LocalX", 0)
+            local_y = getattr(port, "LocalY", 0)
+            return (local_x, local_y, 0)
+
+        # Find parent component
+        parent = self._find_component_by_dexpi_id(owner_id)
+        if not parent:
+            local_x = getattr(port, "LocalX", 0)
+            local_y = getattr(port, "LocalY", 0)
+            return (local_x, local_y, 0)
+
+        # Calculate world position: parent.Placement.Base + port.Local
+        base_x, base_y = 0, 0
+        if hasattr(parent, "Placement") and parent.Placement:
+            base_x = parent.Placement.Base.x
+            base_y = parent.Placement.Base.y
+        elif hasattr(parent, "PositionX"):
+            base_x = getattr(parent, "PositionX", 0)
+            base_y = getattr(parent, "PositionY", 0)
+
+        local_x = getattr(port, "LocalX", 0)
+        local_y = getattr(port, "LocalY", 0)
+
+        return (base_x + local_x, base_y + local_y, 0)
+
+    def _find_component_by_dexpi_id(self, dexpi_id):  # pragma: no cover - FreeCAD runtime hook
+        """Find a PIDComponent by its DexpiId or DexpiEquipmentId.
+
+        Args:
+            dexpi_id: DEXPI equipment ID to search for
+
+        Returns:
+            FreeCAD object if found, None otherwise
+        """
+        obj = self.Object
+        if not obj:
+            return None
+
+        doc = obj.Document
+        if not doc:
+            return None
+
+        # Search all objects in document
+        for fc_obj in doc.Objects:
+            if hasattr(fc_obj, "DexpiId") and fc_obj.DexpiId == dexpi_id:
+                return fc_obj
+            if hasattr(fc_obj, "DexpiEquipmentId") and fc_obj.DexpiEquipmentId == dexpi_id:
+                return fc_obj
+
+        return None
 
 
 __all__ = [

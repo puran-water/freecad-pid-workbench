@@ -183,13 +183,68 @@ class SymbolBackend:
         """Initialize the symbol backend.
 
         Args:
-            registry: Custom symbol registry. If None, uses DEFAULT_SYMBOLS.
+            registry: Custom symbol registry. If None, attempts to use vendored
+                     SymbolRegistry, falling back to DEFAULT_SYMBOLS.
             strict: If True, raise SymbolNotFoundError when a symbol is not
                    found. Default False returns placeholders with warnings.
         """
         _load_symbol_registry()
-        self.registry: Dict[str, dict] = registry or DEFAULT_SYMBOLS
+
+        # Priority: custom registry > vendored SymbolRegistry > DEFAULT_SYMBOLS
+        if registry:
+            self.registry = registry
+        elif _SYMBOL_REGISTRY and hasattr(_SYMBOL_REGISTRY, "_symbols"):
+            # Convert vendored SymbolRegistry to dict format
+            self.registry = self._convert_symbol_registry(_SYMBOL_REGISTRY)
+            _logger.info(
+                "Using vendored SymbolRegistry with %d symbols", len(self.registry)
+            )
+        else:
+            self.registry = DEFAULT_SYMBOLS
+
         self._strict = strict
+
+    def _convert_symbol_registry(self, sym_reg) -> Dict[str, dict]:
+        """Convert vendored SymbolRegistry to dict format expected by this class.
+
+        Args:
+            sym_reg: SymbolRegistry instance from vendor.core.symbols
+
+        Returns:
+            Dictionary mapping symbol IDs to symbol definition dicts
+        """
+        result: Dict[str, dict] = {}
+        for symbol_id, info in sym_reg._symbols.items():
+            # Build port list from SymbolInfo.ports
+            ports = []
+            if hasattr(info, "ports") and info.ports:
+                for p in info.ports:
+                    ports.append({
+                        "id": p.id,
+                        "direction": p.type or p.flow_direction or "bidirectional",
+                        "x": p.x,
+                        "y": p.y,
+                    })
+
+            # Get dimensions from bounding box
+            width = 40  # Default
+            height = 40
+            if hasattr(info, "bounding_box") and info.bounding_box:
+                width = info.bounding_box.width or 40
+                height = info.bounding_box.height or 40
+
+            result[symbol_id] = {
+                "id": info.symbol_id,
+                "name": info.name,
+                "width": width,
+                "height": height,
+                "ports": ports,
+                "dexpi_class": info.dexpi_class,
+                "category": info.category.value if hasattr(info.category, "value") else str(info.category),
+                "file_path": info.file_path,
+            }
+
+        return result
 
     @property
     def strict(self) -> bool:

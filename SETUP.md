@@ -206,6 +206,86 @@ Adjust the Python version (3.11) to match your FreeCAD installation.
 
 ---
 
+## Symbol Assets from dexpi-sfiles-mcp-server
+
+The workbench requires symbol assets for full DEXPI class coverage (272+ equipment types). These assets come from the [`dexpi-sfiles-mcp-server`](https://github.com/puran-water/dexpi-sfiles-mcp-server) repository.
+
+### For Development (Symlink)
+
+If you have `dexpi-sfiles-mcp-server` cloned locally, create symlinks to share the assets:
+
+**Linux/macOS:**
+```bash
+cd <FreeCAD User Dir>/Mod/PIDWorkbench/vendor/visualization/symbols/
+
+# Create assets directory if needed
+mkdir -p assets
+
+# Symlink the catalog and symbol directories
+ln -s /path/to/dexpi-sfiles-mcp-server/src/visualization/symbols/assets/merged_catalog.json assets/
+ln -s /path/to/dexpi-sfiles-mcp-server/src/visualization/symbols/assets/catalog.json assets/
+ln -s /path/to/dexpi-sfiles-mcp-server/src/visualization/symbols/assets/NOAKADEXPI assets/
+ln -s /path/to/dexpi-sfiles-mcp-server/src/visualization/symbols/assets/DISCDEXPI assets/
+```
+
+**Windows (PowerShell as Admin):**
+```powershell
+cd "$env:APPDATA\FreeCAD\Mod\PIDWorkbench\vendor\visualization\symbols"
+
+# Create assets directory if needed
+New-Item -ItemType Directory -Force -Path assets
+
+# Create symlinks (requires admin privileges)
+New-Item -ItemType SymbolicLink -Path "assets\merged_catalog.json" -Target "C:\path\to\dexpi-sfiles-mcp-server\src\visualization\symbols\assets\merged_catalog.json"
+New-Item -ItemType SymbolicLink -Path "assets\NOAKADEXPI" -Target "C:\path\to\dexpi-sfiles-mcp-server\src\visualization\symbols\assets\NOAKADEXPI"
+New-Item -ItemType SymbolicLink -Path "assets\DISCDEXPI" -Target "C:\path\to\dexpi-sfiles-mcp-server\src\visualization\symbols\assets\DISCDEXPI"
+```
+
+### For Distribution (Copy)
+
+For standalone installations, copy the asset files directly:
+
+```bash
+# Create assets directory
+mkdir -p vendor/visualization/symbols/assets/
+
+# Copy catalog files
+cp /path/to/dexpi-sfiles-mcp-server/src/visualization/symbols/assets/merged_catalog.json vendor/visualization/symbols/assets/
+cp /path/to/dexpi-sfiles-mcp-server/src/visualization/symbols/assets/catalog.json vendor/visualization/symbols/assets/
+
+# Copy symbol directories
+cp -r /path/to/dexpi-sfiles-mcp-server/src/visualization/symbols/assets/NOAKADEXPI vendor/visualization/symbols/assets/
+cp -r /path/to/dexpi-sfiles-mcp-server/src/visualization/symbols/assets/DISCDEXPI vendor/visualization/symbols/assets/
+```
+
+### Expected Directory Structure
+
+After setup, the vendor assets should look like:
+```
+vendor/visualization/symbols/assets/
+├── merged_catalog.json       # Full symbol metadata (858KB)
+├── catalog.json              # Simplified catalog
+├── NOAKADEXPI/               # SVG symbols organized by category
+│   ├── Pumps/
+│   ├── Valves/
+│   ├── Tanks/
+│   ├── Equipment/
+│   └── ...
+└── DISCDEXPI/                # Alternative symbol library
+```
+
+### Verifying Symbol Setup
+
+In FreeCAD's Python console:
+```python
+from PIDWorkbench.backend.symbol_backend import SymbolBackend
+backend = SymbolBackend()
+print(f"Loaded {len(backend.registry)} symbols")
+# Should show 272+ if assets are properly installed
+```
+
+---
+
 ## Optional: ELK Layout Service
 
 For professional orthogonal pipe routing, install the ELK layout service:

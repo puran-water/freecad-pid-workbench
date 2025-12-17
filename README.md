@@ -1,33 +1,93 @@
-# FreeCAD P&ID Workbench (Scaffolding)
+# FreeCAD P&ID Workbench
 
-This repository provides the scaffolding for a FreeCAD workbench that handles Process & Instrumentation Diagrams (P&ID) using DEXPI as the source of truth. The FreeCAD runtime is optional for development; core modules import cleanly for headless testing.
+A FreeCAD workbench for editing Process & Instrumentation Diagrams (P&ID) using DEXPI as the canonical data format. Supports lossless round-trip import/export of Proteus XML 4.2 and DEXPI JSON.
 
-## Features (planned)
-- Import/export of DEXPI JSON models via a `PIDProject` container object
-- Scripted FreeCAD objects for projects, components, ports, and lines
-- Symbol registry backend for mapping equipment to geometry
-- Graph layout backend powered by `elkjs` (Node) with a Python fallback
-- Commands and panels wired for FreeCAD GUI usage
+## Features
 
-## Installation
-1. Clone or copy this repository into your FreeCAD `Mod` directory (or add the repo root to `PYTHONPATH` during development).
-2. Ensure dependencies:
-   - Python: optional `pydexpi` for schema validation
-   - Node.js: optional `npm install` inside `layout_service` to enable `elkjs`
-3. Launch FreeCAD and enable the **P&ID** workbench. The GUI entry point is `addon/PIDWorkbench/InitGui.py`.
+- **Import/Export**: Load and save DEXPI JSON and Proteus XML 4.2 files
+- **Canonical Model Fidelity**: Stores full pyDEXPI model in `PIDProject.DexpiJson` for lossless round-trip
+- **Scripted FreeCAD Objects**: `PIDProject`, `PIDComponent`, `PIDPort`, `PIDLine` with full property support
+- **Symbol Registry**: 272+ DEXPI equipment classes mapped to symbols (via vendored assets)
+- **Layout Engine**: ELK orthogonal routing (Node.js) with NetworkX spring fallback
+- **Centerline Propagation**: FreeCAD polyline waypoints export as DEXPI CenterLine geometry
+- **Dynamic Line Anchoring**: Lines follow moved equipment via port world-position tracking
+
+## Requirements
+
+- **FreeCAD**: 0.21+ (Python 3.10+)
+- **Python packages**:
+  - `pydexpi>=0.2.0` - DEXPI model parsing/serialization
+  - `lxml>=4.9.0` - Proteus XML processing
+  - `networkx>=3.0` - Graph operations and fallback layout
+- **Optional**: Node.js 18+ for ELK orthogonal layout
+
+## Quick Start
+
+```bash
+# Clone to FreeCAD Mod directory
+cd ~/.local/share/FreeCAD/Mod/
+git clone https://github.com/circleh2o/freecad-pid-workbench.git PIDWorkbench
+
+# Install Python dependencies
+pip install pydexpi lxml networkx
+
+# Optional: Install ELK layout service
+cd PIDWorkbench/layout_service && npm install
+```
+
+See [SETUP.md](SETUP.md) for detailed installation instructions including symbol asset setup.
+
+## Symbol Assets Setup
+
+The workbench requires symbol assets from the [`dexpi-sfiles-mcp-server`](https://github.com/puran-water/dexpi-sfiles-mcp-server) repository for full 272-class DEXPI coverage. See [SETUP.md](SETUP.md#symbol-assets-from-dexpi-sfiles-mcp-server) for setup instructions.
+
+## Usage
+
+1. **Import**: Use **P&ID → Import DEXPI** to load a JSON or Proteus XML file
+2. **Edit**: Move components, route lines, modify properties via the Properties panel
+3. **Export**: Use **P&ID → Export DEXPI** to save back to JSON or Proteus XML
+
+The canonical DEXPI model is stored in `PIDProject.DexpiJson`. Layout positions and centerlines are extracted from FreeCAD objects during export and merged into the model.
+
+## Architecture
+
+```
+addon/PIDWorkbench/
+├── backend/
+│   ├── dexpi_backend.py    # pyDEXPI integration (JsonSerializer, ProteusSerializer)
+│   ├── layout_backend.py   # ELK + NetworkX layout
+│   └── symbol_backend.py   # Symbol registry wrapper
+├── commands/               # FreeCAD commands (import, export, add, connect)
+├── objects/                # Scripted objects (PIDProject, PIDComponent, etc.)
+├── panels/                 # UI panels
+└── resources/              # Icons and assets
+
+vendor/
+├── core/                   # ComponentRegistry, SymbolRegistry
+├── exporters/              # ProteusXMLExporter
+├── models/                 # LayoutMetadata, EdgeRoute
+└── visualization/symbols/  # Symbol catalog and SVG assets
+```
 
 ## Development
-- Run tests with `pytest` from the repo root. Tests are GUI-free and only exercise the Python backends.
-- The scripted object proxies live under `addon/PIDWorkbench/objects/` and follow the standard `FeaturePython` pattern.
-- Backends for DEXPI I/O, symbol lookup, and layout live under `addon/PIDWorkbench/backend/`.
 
-## Usage (high level)
-- Use the **Import DEXPI** command to load a DEXPI JSON file. The contents are stored in the `DexpiJson` property of the created `PIDProject` object.
-- Insert components through **Add Component** (choosing from the symbol registry) and connect ports with **Connect Ports**.
-- Export the active project back to DEXPI via **Export DEXPI**.
+```bash
+# Run tests (GUI-free)
+pytest tests/
 
-## Layout Service
-The `layout_service` directory contains a Node.js worker that wraps `elkjs` for automated layout. The Python backend automatically falls back to a simple grid layout if Node or `elkjs` is missing.
+# Syntax validation
+python -c "import ast; ast.parse(open('addon/PIDWorkbench/backend/dexpi_backend.py').read())"
+```
 
-## Licensing
-This project is licensed under the GNU Affero General Public License v3.0. See `LICENSE` for the full text.
+Tests use `conftest.py` to set up import paths for `PIDWorkbench` and `vendor` modules.
+
+## pyDEXPI Integration
+
+The workbench uses pyDEXPI's serializer APIs correctly:
+- `JsonSerializer.dict_to_model()` / `model_to_dict()` for JSON conversion
+- `ProteusSerializer.load(dir_path, filename)` for XML import
+- Vendor `ProteusXMLExporter` for enhanced XML export with centerlines
+
+## License
+
+GNU Affero General Public License v3.0 - see [LICENSE](LICENSE)

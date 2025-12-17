@@ -1,4 +1,4 @@
-from addon.PIDWorkbench.backend.dexpi_backend import DexpiBackend
+from PIDWorkbench.backend.dexpi_backend import DexpiBackend
 
 
 def test_dexpi_round_trip(tmp_path):

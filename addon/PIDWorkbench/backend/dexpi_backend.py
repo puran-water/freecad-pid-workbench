@@ -99,6 +99,7 @@ class DexpiBackend:
         self._pydexpi_available = False
         self._init_error: Optional[Exception] = None
         self._vendor_exporter_available = False
+        self._json_serializer = None
 
         try:
             import pydexpi  # type: ignore
@@ -130,6 +131,21 @@ class DexpiBackend:
     def vendor_exporter_available(self) -> bool:
         """Check if the vendored ProteusXMLExporter is available."""
         return self._vendor_exporter_available
+
+    @property
+    def json_serializer(self):
+        """Lazy-loaded JsonSerializer for dict <-> model conversion.
+
+        Per pyDEXPI API, DexpiBaseModel does NOT have from_dict()/to_dict() methods.
+        Use JsonSerializer.dict_to_model() and model_to_dict() instead.
+        """
+        if self._json_serializer is None and self._pydexpi_available:
+            try:
+                from pydexpi.loaders import JsonSerializer
+                self._json_serializer = JsonSerializer()
+            except ImportError:
+                _logger.warning("JsonSerializer not available from pydexpi.loaders")
+        return self._json_serializer
 
     def _check_vendor_exporter(self) -> None:
         """Check if the vendored ProteusXMLExporter is available."""
@@ -225,10 +241,11 @@ class DexpiBackend:
             DexpiLoadError: If JSON parsing fails
         """
         # Try pydexpi first for validation
-        if self._pydexpi_available:
+        if self._pydexpi_available and self.json_serializer:
             try:
                 doc = self._pydexpi.loads(data)
-                return doc.to_dict()  # type: ignore[attr-defined]
+                # Use JsonSerializer.model_to_dict() - DexpiBaseModel does NOT have to_dict()
+                return self.json_serializer.model_to_dict(doc)
             except Exception as e:
                 _logger.warning(
                     "pydexpi failed to parse DEXPI JSON, falling back to raw JSON: %s", e
@@ -272,7 +289,8 @@ class DexpiBackend:
             try:
                 from pydexpi.loaders.proteus_serializer import ProteusSerializer
                 serializer = ProteusSerializer()
-                model = serializer.load(str(path))
+                # ProteusSerializer.load() takes (directory_path, filename) not (file_path)
+                model = serializer.load(str(path.parent), path.name)
                 _logger.info("Loaded DEXPI model via pydexpi from %s", path)
                 return self._model_to_dict(model)
             except Exception as e:
@@ -412,8 +430,9 @@ class DexpiBackend:
         return {
             "id": nozzle_id,
             "tag": tag_name,
-            "x": x,
-            "y": y,
+            "x": x,  # Absolute X from XML Position element
+            "y": y,  # Absolute Y from XML Position element
+            "_absolute_coords": True,  # Flag for importer to convert to local
         }
 
     def _parse_piping_segment(self, elem: ET.Element, ns: Dict[str, str]) -> Optional[Dict[str, Any]]:
@@ -474,9 +493,16 @@ class DexpiBackend:
         return elem.text if elem is not None and elem.text else ""
 
     def _model_to_dict(self, model) -> Dict[str, Any]:
-        """Convert a pydexpi model to dictionary format."""
-        if hasattr(model, "to_dict"):
-            return model.to_dict()
+        """Convert a pydexpi model to dictionary format.
+
+        Per pyDEXPI API, DexpiBaseModel does NOT have to_dict() method.
+        Use JsonSerializer.model_to_dict() instead.
+        """
+        if self.json_serializer:
+            try:
+                return self.json_serializer.model_to_dict(model)
+            except Exception as e:
+                _logger.warning("JsonSerializer.model_to_dict() failed: %s", e)
         return {"equipment": [], "connections": [], "metadata": {}}
 
     # -------------------------------------------------------------------------
@@ -510,18 +536,20 @@ class DexpiBackend:
             ) from e
 
     def dump_to_string(self, model: Dict[str, Any]) -> str:
-        """Serialize model to JSON string, using pydexpi JsonSerializer when possible."""
-        if self._pydexpi_available:
+        """Serialize model to JSON string, using pydexpi JsonSerializer when possible.
+
+        Per pyDEXPI API, DexpiBaseModel does NOT have from_dict() method.
+        Use JsonSerializer.dict_to_model() instead.
+        """
+        if self._pydexpi_available and self.json_serializer:
             try:
-                # Try to use JsonSerializer for proper DEXPI JSON format
-                from pydexpi.loaders.json_serializer import JsonSerializer
-                serializer = JsonSerializer()
-                # Convert dict to pydexpi model and serialize
-                if hasattr(self._pydexpi, "Model"):
-                    dexpi_model = self._pydexpi.Model.from_dict(model)  # type: ignore[attr-defined]
-                    return serializer.dumps(dexpi_model)  # type: ignore[attr-defined]
-            except ImportError:
-                _logger.debug("JsonSerializer not available, trying legacy method")
+                # Convert dict to pydexpi model using JsonSerializer
+                dexpi_model = self.json_serializer.dict_to_model(model)
+                # Note: JsonSerializer doesn't have dumps() - use model_to_dict() and json.dumps()
+                # or save to string buffer. For now, fall through to raw JSON since
+                # we're just serializing back to the same dict format.
+                model_dict = self.json_serializer.model_to_dict(dexpi_model)
+                return json.dumps(model_dict, indent=2, sort_keys=True)
             except Exception as e:
                 _logger.warning("pydexpi serialization failed, using raw JSON: %s", e)
         return json.dumps(model, indent=2, sort_keys=True)
@@ -586,15 +614,23 @@ class DexpiBackend:
             from vendor.models.layout_metadata import (
                 LayoutMetadata as VendorLayoutMetadata,
                 NodePosition,
+                EdgeRoute,
+                EdgeSection,
             )
 
-            # Convert dict to pydexpi model
-            pydexpi = self._pydexpi
-            dexpi_model = pydexpi.Model.from_dict(model)  # type: ignore[attr-defined]
+            # Convert dict to pydexpi model using JsonSerializer
+            # Per pyDEXPI API, Model does NOT have from_dict() method
+            dexpi_model = self.json_serializer.dict_to_model(model)
+
+            # Apply layout metadata (positions AND centerlines) to the model
+            # This ensures centerlines are propagated to piping segments
+            if layout:
+                dexpi_model = self._apply_layout_to_model(dexpi_model, layout)
 
             # Convert our LayoutMetadata to vendor format if provided
             vendor_layout = None
             if layout:
+                # Convert positions
                 positions = {}
                 for comp_id, pos_data in layout.positions.items():
                     positions[comp_id] = NodePosition(
@@ -602,9 +638,28 @@ class DexpiBackend:
                         y=pos_data.get("y", 0),
                     )
 
+                # Convert edges (centerlines/waypoints)
+                edges = {}
+                for edge_id, edge_route in layout.edges.items():
+                    waypoints = layout.get_waypoints(edge_id)
+                    if waypoints and len(waypoints) >= 2:
+                        # Build EdgeRoute with EdgeSection for the vendor exporter
+                        sections = [
+                            EdgeSection(
+                                startPoint=(waypoints[0].get("x", 0), waypoints[0].get("y", 0)),
+                                endPoint=(waypoints[-1].get("x", 0), waypoints[-1].get("y", 0)),
+                                bendPoints=[
+                                    (wp.get("x", 0), wp.get("y", 0))
+                                    for wp in waypoints[1:-1]
+                                ],
+                            )
+                        ]
+                        edges[edge_id] = EdgeRoute(sections=sections)
+
                 vendor_layout = VendorLayoutMetadata(
                     algorithm="freecad",
                     positions=positions,
+                    edges=edges,
                     rotation={
                         k: v.get("rotation", 0) for k, v in layout.positions.items()
                     },
@@ -645,30 +700,48 @@ class DexpiBackend:
         path: Path,
         layout: Optional[LayoutMetadata] = None,
     ) -> Path:
-        """Export using pydexpi's built-in ProteusSerializer."""
-        try:
-            from pydexpi.loaders.proteus_serializer import ProteusSerializer
+        """Export using pydexpi's built-in ProteusSerializer.
 
-            # Convert dict to pydexpi model
-            dexpi_model = pydexpi.Model.from_dict(model)  # type: ignore[attr-defined]
+        NOTE: ProteusSerializer.save() is NOT IMPLEMENTED in pyDEXPI.
+        This method falls back to JSON export with a warning.
+        For XML export, use the vendor exporter (_export_with_vendor_exporter).
+        """
+        try:
+            # Convert dict to pydexpi model using JsonSerializer
+            # Per pyDEXPI API, Model does NOT have from_dict() method
+            if not self.json_serializer:
+                raise MissingDependencyError(
+                    "pydexpi",
+                    "JsonSerializer not available for model conversion",
+                )
+            dexpi_model = self.json_serializer.dict_to_model(model)
 
             # Apply layout metadata if provided
             if layout:
                 dexpi_model = self._apply_layout_to_model(dexpi_model, layout)
 
-            # Serialize to XML
-            serializer = ProteusSerializer()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            serializer.save(dexpi_model, str(path))
+            # ProteusSerializer.save() is NOT IMPLEMENTED in pyDEXPI
+            # Fall back to JSON export with warning
+            _logger.warning(
+                "ProteusSerializer.save() not implemented in pyDEXPI. "
+                "Saving as JSON instead. Use vendor exporter for XML output."
+            )
+            json_path = path.with_suffix(".json")
+            json_path.parent.mkdir(parents=True, exist_ok=True)
 
-            _logger.info("Exported DEXPI model to Proteus XML (pydexpi): %s", path)
-            return path
+            # Serialize using JsonSerializer
+            model_dict = self.json_serializer.model_to_dict(dexpi_model)
+            with open(json_path, "w", encoding="utf-8") as f:
+                json.dump(model_dict, f, indent=2, sort_keys=True)
+
+            _logger.info("Exported DEXPI model to JSON (pydexpi fallback): %s", json_path)
+            return json_path
 
         except MissingDependencyError:
             raise
         except Exception as e:
             raise DexpiLoadError(
-                f"Failed to export Proteus XML: {e}",
+                f"Failed to export DEXPI model: {e}",
                 file_path=str(path),
                 original_error=e,
             ) from e
@@ -676,34 +749,103 @@ class DexpiBackend:
     def _apply_layout_to_model(self, model: Any, layout: LayoutMetadata) -> Any:
         """Apply layout metadata to a pydexpi model.
 
-        Updates equipment positions and piping waypoints in the model.
+        Updates equipment positions and piping waypoints (centerlines) in the model.
+        Handles both simplified model structure and full DEXPI conceptualModel.
         """
-        # This requires knowledge of pydexpi model structure
-        # For now, update positions on equipment if the model has the right attributes
         try:
-            if hasattr(model, "equipment"):
-                for equip in model.equipment:
-                    equip_id = getattr(equip, "id", None)
-                    if equip_id and equip_id in layout.positions:
-                        pos = layout.positions[equip_id]
-                        if hasattr(equip, "position"):
-                            equip.position.x = pos.get("x", 0)
-                            equip.position.y = pos.get("y", 0)
-                        if hasattr(equip, "rotation") and "rotation" in pos:
-                            equip.rotation = pos["rotation"]
+            # Apply equipment positions
+            self._apply_equipment_positions(model, layout)
 
-            if hasattr(model, "piping_segments"):
-                for segment in model.piping_segments:
-                    seg_id = getattr(segment, "id", None)
-                    if seg_id and seg_id in layout.edges:
-                        waypoints = layout.get_waypoints(seg_id)
-                        if hasattr(segment, "centerline") and waypoints:
-                            segment.centerline = waypoints
+            # Apply centerlines to piping segments
+            self._apply_centerlines(model, layout)
 
         except Exception as e:
             _logger.warning("Failed to apply layout to model: %s", e)
 
         return model
+
+    def _apply_equipment_positions(self, model: Any, layout: LayoutMetadata) -> None:
+        """Apply equipment positions from layout to model."""
+        # Try simplified model structure first
+        if hasattr(model, "equipment"):
+            for equip in model.equipment:
+                equip_id = getattr(equip, "id", None)
+                if equip_id and equip_id in layout.positions:
+                    pos = layout.positions[equip_id]
+                    if hasattr(equip, "position"):
+                        equip.position.x = pos.get("x", 0)
+                        equip.position.y = pos.get("y", 0)
+                    if hasattr(equip, "rotation") and "rotation" in pos:
+                        equip.rotation = pos["rotation"]
+
+        # Try DEXPI conceptualModel structure
+        if hasattr(model, "conceptualModel"):
+            cm = model.conceptualModel
+            if hasattr(cm, "taggedPlantItems"):
+                for item in cm.taggedPlantItems:
+                    item_id = getattr(item, "id", None)
+                    if item_id and item_id in layout.positions:
+                        pos = layout.positions[item_id]
+                        if hasattr(item, "position"):
+                            item.position.x = pos.get("x", 0)
+                            item.position.y = pos.get("y", 0)
+
+    def _apply_centerlines(self, model: Any, layout: LayoutMetadata) -> None:
+        """Apply centerline waypoints to piping segments."""
+        # Try simplified model structure
+        if hasattr(model, "piping_segments"):
+            for segment in model.piping_segments:
+                seg_id = getattr(segment, "id", None)
+                if seg_id and seg_id in layout.edges:
+                    waypoints = layout.get_waypoints(seg_id)
+                    if waypoints:
+                        self._set_segment_centerline(segment, waypoints)
+
+        # Try DEXPI conceptualModel.pipingNetworkSystems structure
+        if hasattr(model, "conceptualModel"):
+            cm = model.conceptualModel
+            if hasattr(cm, "pipingNetworkSystems"):
+                for pns in cm.pipingNetworkSystems:
+                    if hasattr(pns, "pipingNetworkSegments"):
+                        for segment in pns.pipingNetworkSegments:
+                            seg_id = getattr(segment, "id", None)
+                            if seg_id and seg_id in layout.edges:
+                                waypoints = layout.get_waypoints(seg_id)
+                                if waypoints:
+                                    self._set_segment_centerline(segment, waypoints)
+
+    def _set_segment_centerline(self, segment: Any, waypoints: List[Dict]) -> None:
+        """Set centerline coordinates on a piping segment.
+
+        Args:
+            segment: pyDEXPI PipingNetworkSegment object
+            waypoints: List of waypoint dicts with 'x', 'y' keys
+        """
+        # Try DEXPI CenterLine structure (list of Coordinate objects)
+        if hasattr(segment, "centerLine"):
+            try:
+                # Build coordinate list for Proteus XML export
+                # Format: CenterLine -> Coordinate (X, Y, Z)
+                coords = []
+                for wp in waypoints:
+                    coord = {"X": wp.get("x", 0), "Y": wp.get("y", 0), "Z": 0}
+                    coords.append(coord)
+                segment.centerLine = coords
+                return
+            except Exception:
+                pass
+
+        # Try centerLinePoints attribute (alternative naming)
+        if hasattr(segment, "centerLinePoints"):
+            segment.centerLinePoints = [
+                {"X": wp.get("x", 0), "Y": wp.get("y", 0), "Z": 0}
+                for wp in waypoints
+            ]
+            return
+
+        # Try simple centerline attribute
+        if hasattr(segment, "centerline"):
+            segment.centerline = waypoints
 
     # -------------------------------------------------------------------------
     # Layout Extraction from FreeCAD Objects
@@ -868,9 +1010,10 @@ class DexpiBackend:
                 violations.append("Model missing required 'equipment' field")
 
         # Use pydexpi for full validation if available
-        if self._pydexpi_available and hasattr(self._pydexpi, "Model"):
+        # Per pyDEXPI API, use JsonSerializer.dict_to_model() for conversion
+        if self._pydexpi_available and self.json_serializer:
             try:
-                self._pydexpi.Model.from_dict(model)  # type: ignore[attr-defined]
+                self.json_serializer.dict_to_model(model)
             except Exception as e:
                 violations.append(f"pydexpi schema validation failed: {e}")
         elif strict:

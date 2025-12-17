@@ -10,10 +10,17 @@
 - `IsActive()` methods scope command activation to valid selection (e.g., Connect requires 2 ports).
 - Proxy classes implement `onChanged()` for property synchronization (position↔Placement, port links↔node IDs).
 
+## pyDEXPI Integration
+- **JsonSerializer API**: Use `JsonSerializer.dict_to_model()` and `model_to_dict()` for JSON<->Model conversion (NOT `Model.from_dict()`/`to_dict()` which don't exist).
+- **ProteusSerializer API**: Use `ProteusSerializer.load(dir_path, filename)` (NOT `load(path)` - takes directory and filename separately).
+- **ProteusSerializer.save()**: Not implemented in pyDEXPI - use vendor `ProteusXMLExporter` for XML export.
+- All serializer instances are lazily initialized via `@property` methods.
+
 ## Vendor Integration
 - Project root added to sys.path for vendor imports (`from vendor.core import ...`).
 - `SymbolBackend` integrates vendored `ComponentRegistry` (272 DEXPI classes) when pydexpi is available.
 - `DexpiBackend` uses vendored `ProteusXMLExporter` for enhanced Proteus XML 4.2 export (flow direction analysis, generic attributes, centerlines).
+- **Symbol assets**: Require setup from [`dexpi-sfiles-mcp-server`](https://github.com/puran-water/dexpi-sfiles-mcp-server) `/src/visualization/symbols/assets/` (symlink or copy).
 - Graceful fallbacks when pydexpi/lxml not installed.
 
 ## FreeCAD Object Model
@@ -35,9 +42,12 @@
 - Spring (force-directed) layout as fallback when ELK unavailable.
 - Import sets both `Placement.Base` AND `PositionX/Y` for round-trip fidelity.
 - Export extracts from `Placement.Base` for Proteus XML CenterLines.
+- **Centerline Propagation**: FreeCAD Waypoints export as DEXPI CenterLine geometry via `_apply_layout_to_model()`.
+- **Dynamic Line Anchoring**: Lines follow moved equipment via port world-position tracking (`_get_port_world_position()`).
 
 ## Testing
 - Tests avoid FreeCAD and GUI dependencies; run `pytest` from the repo root.
+- `conftest.py` sets up import paths for `PIDWorkbench` and `vendor` modules.
 - Syntax validation: `python -c "import ast; ast.parse(open('file.py').read())"`
 
 ## Next steps

@@ -332,13 +332,30 @@ class DexpiImporter:
             port.Direction = direction
 
         # Set local position relative to component
-        port.LocalX = float(nozzle.get("local_x", nozzle.get("x", 0)))
-        port.LocalY = float(nozzle.get("local_y", nozzle.get("y", 0)))
+        # Handle coordinate conversion based on data source:
+        # - If local_x/local_y provided explicitly, use them directly
+        # - If _absolute_coords flag set (from XML parser), convert to local
+        # - Otherwise assume x/y are already local (from pyDEXPI)
+        if "local_x" in nozzle or "local_y" in nozzle:
+            # Explicit local coordinates provided
+            port.LocalX = float(nozzle.get("local_x", 0))
+            port.LocalY = float(nozzle.get("local_y", 0))
+        elif nozzle.get("_absolute_coords", False):
+            # Convert absolute coordinates to local by subtracting parent position
+            parent_x = getattr(parent_component, "PositionX", 0)
+            parent_y = getattr(parent_component, "PositionY", 0)
+            port.LocalX = float(nozzle.get("x", 0)) - parent_x
+            port.LocalY = float(nozzle.get("y", 0)) - parent_y
+        else:
+            # Default: assume x/y are local (e.g., from pyDEXPI model)
+            port.LocalX = float(nozzle.get("x", 0))
+            port.LocalY = float(nozzle.get("y", 0))
 
         # Store extra attributes for round-trip
         if hasattr(port, "MetaJson"):
             meta = {k: v for k, v in nozzle.items()
-                    if k not in ("id", "tag", "x", "y", "local_x", "local_y", "direction", "type")}
+                    if k not in ("id", "tag", "x", "y", "local_x", "local_y",
+                                 "direction", "type", "_absolute_coords")}
             if meta:
                 port.MetaJson = json.dumps(meta)
 

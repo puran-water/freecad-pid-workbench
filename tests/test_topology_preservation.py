@@ -1,4 +1,4 @@
-from addon.PIDWorkbench.backend.layout_backend import LayoutBackend
+from PIDWorkbench.backend.layout_backend import LayoutBackend
 
 
 def test_layout_fallback_preserves_nodes_and_edges(tmp_path):
