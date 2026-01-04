@@ -18,16 +18,15 @@
   <author email="support@circleh2o.com">Circle H2O LLC</author>
 
   <!-- Icon path relative to repo root -->
-  <icon>addon/PIDWorkbench/resources/icons/PIDWorkbench.svg</icon>
+  <icon>PIDWorkbench/resources/icons/PIDWorkbench.svg</icon>
 
   <!-- FreeCAD version requirements -->
   <freecadmin>0.21</freecadmin>
   <pythonmin>3.10</pythonmin>
 
-  <!-- Python dependencies -->
-  <depend optional="false" type="python">pydexpi</depend>
-  <depend optional="false" type="python">lxml</depend>
-  <depend optional="false" type="python">networkx</depend>
+  <!-- Python dependencies (optional - workbench has fallbacks) -->
+  <depend optional="true" type="python">pydexpi</depend>
+  <depend optional="true" type="python">lxml</depend>
 
   <!-- Tags for categorization -->
   <tag>Engineering</tag>
@@ -43,9 +42,9 @@
   <content>
     <workbench>
       <classname>PIDWorkbench</classname>
-      <!-- Workbench code is under addon/PIDWorkbench/ -->
-      <subdirectory>addon/PIDWorkbench</subdirectory>
-      <icon>addon/PIDWorkbench/resources/icons/PIDWorkbench.svg</icon>
+      <!-- Workbench code is under PIDWorkbench/ at repo root -->
+      <subdirectory>PIDWorkbench</subdirectory>
+      <icon>PIDWorkbench/resources/icons/PIDWorkbench.svg</icon>
       <tag>Engineering</tag>
       <tag>P&amp;ID</tag>
       <tag>DEXPI</tag>

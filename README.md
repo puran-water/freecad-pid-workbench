@@ -8,28 +8,29 @@ A FreeCAD workbench for editing Process & Instrumentation Diagrams (P&ID) using 
 - **Canonical Model Fidelity**: Stores full pyDEXPI model in `PIDProject.DexpiJson` for lossless round-trip
 - **Scripted FreeCAD Objects**: `PIDProject`, `PIDComponent`, `PIDPort`, `PIDLine` with full property support
 - **Symbol Registry**: 272+ DEXPI equipment classes mapped to symbols (via vendored assets)
-- **Layout Engine**: ELK orthogonal routing (Node.js) with NetworkX spring fallback
+- **Layout Engine**: ELK orthogonal routing (Node.js) with spring layout fallback
 - **Centerline Propagation**: FreeCAD polyline waypoints export as DEXPI CenterLine geometry
 - **Dynamic Line Anchoring**: Lines follow moved equipment via port world-position tracking
 
 ## Requirements
 
 - **FreeCAD**: 0.21+ (Python 3.10+)
-- **Python packages**:
-  - `pydexpi>=0.2.0` - DEXPI model parsing/serialization
-  - `lxml>=4.9.0` - Proteus XML processing
-  - `networkx>=3.0` - Graph operations and fallback layout
+- **Python packages** (optional - workbench has fallbacks):
+  - `pydexpi>=0.2.0` - Full DEXPI model support
+  - `lxml>=4.9.0` - Proteus XML export
 - **Optional**: Node.js 18+ for ELK orthogonal layout
+
+> **Note**: The installed folder name MUST be `PIDWorkbench` (exact spelling). FreeCAD cannot import hyphenated module names.
 
 ## Quick Start
 
 ```bash
-# Clone to FreeCAD Mod directory
+# Clone to FreeCAD Mod directory (folder name must be PIDWorkbench)
 cd ~/.local/share/FreeCAD/Mod/
 git clone https://github.com/circleh2o/freecad-pid-workbench.git PIDWorkbench
 
-# Install Python dependencies
-pip install pydexpi lxml networkx
+# Optional: Install Python dependencies for full functionality
+pip install pydexpi lxml
 
 # Optional: Install ELK layout service
 cd PIDWorkbench/layout_service && npm install
@@ -52,10 +53,10 @@ The canonical DEXPI model is stored in `PIDProject.DexpiJson`. Layout positions 
 ## Architecture
 
 ```
-addon/PIDWorkbench/
+PIDWorkbench/
 ├── backend/
 │   ├── dexpi_backend.py    # pyDEXPI integration (JsonSerializer, ProteusSerializer)
-│   ├── layout_backend.py   # ELK + NetworkX layout
+│   ├── layout_backend.py   # ELK + spring layout
 │   └── symbol_backend.py   # Symbol registry wrapper
 ├── commands/               # FreeCAD commands (import, export, add, connect)
 ├── objects/                # Scripted objects (PIDProject, PIDComponent, etc.)
@@ -76,7 +77,7 @@ vendor/
 pytest tests/
 
 # Syntax validation
-python -c "import ast; ast.parse(open('addon/PIDWorkbench/backend/dexpi_backend.py').read())"
+python -c "import ast; ast.parse(open('PIDWorkbench/backend/dexpi_backend.py').read())"
 ```
 
 Tests use `conftest.py` to set up import paths for `PIDWorkbench` and `vendor` modules.

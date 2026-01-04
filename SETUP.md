@@ -5,8 +5,10 @@ This guide explains how to install the FreeCAD P&ID Workbench for editing DEXPI 
 ## Prerequisites
 
 - **FreeCAD**: Version 0.21 or later (Python 3.10+)
-- **Python packages**: `pydexpi`, `lxml`, `networkx` (installation instructions below)
+- **Python packages** (optional): `pydexpi`, `lxml` (installation instructions below)
 - **Optional**: Node.js 18+ for ELK orthogonal layout (falls back to spring layout if unavailable)
+
+> **Note**: The workbench functions without pydexpi/lxml using fallback parsers, but for full DEXPI model support and Proteus XML export, install these packages.
 
 ## Finding Your FreeCAD User Directory
 
@@ -34,7 +36,9 @@ Create the `Mod` folder if it doesn't exist.
 
 This method keeps the workbench updated via `git pull`.
 
-> **Note**: After cloning, use **Tools → Addon Manager** to activate the workbench. The Addon Manager reads `package.xml` and properly locates the workbench code in the `addon/PIDWorkbench/` subdirectory. FreeCAD's core discovery mechanism does not parse `package.xml` for manually cloned repos.
+> **Note**: FreeCAD 0.21+ reads `package.xml` for workbench discovery. The `InitGui.py` in the `PIDWorkbench/` subdirectory is invoked automatically after restart.
+
+> **IMPORTANT**: The folder name under `Mod/` MUST be `PIDWorkbench` (exact spelling). FreeCAD cannot import hyphenated module names.
 
 **Linux/macOS:**
 ```bash
@@ -65,29 +69,32 @@ git pull
 
 1. Download the latest release from [GitHub Releases](https://github.com/circleh2o/freecad-pid-workbench/releases)
 2. Extract the ZIP file
-3. Copy the contents of `addon/PIDWorkbench/` to your FreeCAD Mod directory:
-   - Create folder: `<FreeCAD User Dir>/Mod/PIDWorkbench/`
-   - Copy all files from `addon/PIDWorkbench/` into it
-   - Copy the `vendor/` folder into `PIDWorkbench/`
-4. Restart FreeCAD
+3. Rename the extracted folder to `PIDWorkbench` (exact spelling required)
+4. Copy the entire folder to `<FreeCAD User Dir>/Mod/`
+5. Restart FreeCAD
+
+> **IMPORTANT**: The folder name MUST be `PIDWorkbench` - FreeCAD cannot import hyphenated names like `freecad-pid-workbench`.
 
 **Final structure should be:**
 ```
 <FreeCAD User Dir>/Mod/PIDWorkbench/
-├── __init__.py
-├── Init.py
-├── InitGui.py
-├── backend/
-├── commands/
-├── objects/
-├── panels/
-├── resources/
-├── exceptions.py
-└── vendor/
-    ├── __init__.py
-    ├── core/
-    ├── exporters/
-    └── models/
+├── PIDWorkbench/           # Workbench package
+│   ├── __init__.py
+│   ├── Init.py
+│   ├── InitGui.py
+│   ├── backend/
+│   ├── commands/
+│   ├── objects/
+│   ├── panels/
+│   ├── resources/
+│   └── exceptions.py
+├── vendor/                 # Vendored dependencies
+│   ├── __init__.py
+│   ├── core/
+│   ├── exporters/
+│   └── models/
+├── layout_service/         # Optional ELK service
+└── package.xml
 ```
 
 ### Method 3: Addon Manager (Future)
@@ -102,18 +109,19 @@ Once the workbench is listed in the FreeCAD Addon repository:
 
 ---
 
-## Installing Python Dependencies
+## Installing Python Dependencies (Optional)
 
-The workbench requires these Python packages:
-- `pydexpi>=0.2.0` - DEXPI model parsing and serialization
-- `lxml>=4.9.0` - XML processing for Proteus XML export
-- `networkx>=3.0` - Graph operations for topology and layout
+The workbench has optional Python dependencies for full functionality:
+- `pydexpi>=0.2.0` - **Optional**: Full DEXPI model support. Falls back to basic XML parser without it.
+- `lxml>=4.9.0` - **Optional**: Required only for Proteus XML export.
+
+> **Note**: The workbench functions without these packages using built-in fallbacks.
 
 ### Linux (System Python)
 
 If FreeCAD uses your system Python:
 ```bash
-pip install pydexpi lxml networkx
+pip install pydexpi lxml
 ```
 
 ### Linux AppImage
@@ -133,7 +141,7 @@ if not os.path.exists(vendor_path):
     os.makedirs(vendor_path)
 
 # Install packages
-for package in ["pydexpi", "lxml", "networkx"]:
+for package in ["pydexpi", "lxml"]:
     subprocess.run([
         python_exe, "-m", "pip", "install",
         "--disable-pip-version-check",
@@ -150,7 +158,7 @@ FreeCAD on Windows typically bundles Python. Open **Command Prompt as Administra
 
 ```cmd
 cd "C:\Program Files\FreeCAD 0.21\bin"
-python.exe -m pip install pydexpi lxml networkx
+python.exe -m pip install pydexpi lxml
 ```
 
 Or use FreeCAD's Python console with the AppImage method above.
@@ -159,7 +167,7 @@ Or use FreeCAD's Python console with the AppImage method above.
 
 For binary FreeCAD installations:
 ```bash
-pip install --target="/Applications/FreeCAD.app/Contents/lib/python3.11/site-packages" pydexpi lxml networkx
+pip install --target="/Applications/FreeCAD.app/Contents/lib/python3.11/site-packages" pydexpi lxml
 ```
 
 Adjust the Python version (3.11) to match your FreeCAD installation.
@@ -180,24 +188,18 @@ Adjust the Python version (3.11) to match your FreeCAD installation.
    import FreeCADGui
    print("P&ID" in [wb.name() for wb in FreeCADGui.listWorkbenches().values()])
 
-   # Check dependencies
+   # Check optional dependencies
    try:
        import pydexpi
        print(f"pydexpi: {pydexpi.__version__}")
    except ImportError:
-       print("pydexpi: NOT INSTALLED")
+       print("pydexpi: NOT INSTALLED (optional)")
 
    try:
        import lxml
        print(f"lxml: {lxml.__version__}")
    except ImportError:
-       print("lxml: NOT INSTALLED")
-
-   try:
-       import networkx
-       print(f"networkx: {networkx.__version__}")
-   except ImportError:
-       print("networkx: NOT INSTALLED")
+       print("lxml: NOT INSTALLED (optional)")
    ```
 
 4. **Test Import Command**
@@ -295,7 +297,7 @@ cd <FreeCAD User Dir>/Mod/PIDWorkbench/layout_service/
 npm install
 ```
 
-The workbench automatically detects and uses ELK when available, falling back to NetworkX spring layout otherwise.
+The workbench automatically detects and uses ELK when available, falling back to a spring (force-directed) layout otherwise.
 
 ---
 
@@ -311,11 +313,12 @@ The workbench automatically detects and uses ELK when available, falling back to
    print([p for p in sys.path if 'Mod' in p])
    ```
 
-### Import Errors for pydexpi/lxml/networkx
+### Import Errors for pydexpi/lxml
 
 1. **Check installation location**: Packages must be installed where FreeCAD's Python can find them
 2. **AppImage users**: Use the in-console installation method above
 3. **Check Python version**: FreeCAD 0.21+ requires Python 3.10+
+4. **Note**: These packages are optional - the workbench functions without them using fallbacks
 
 ### "No module named 'vendor'" Error
 
@@ -339,7 +342,7 @@ Ensure the `vendor/` folder is copied into your `PIDWorkbench/` installation dir
 2. Delete the `PIDWorkbench` folder from your FreeCAD Mod directory
 3. Optionally remove Python packages:
    ```bash
-   pip uninstall pydexpi lxml networkx
+   pip uninstall pydexpi lxml
    ```
 
 ---

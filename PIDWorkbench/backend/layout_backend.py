@@ -60,7 +60,7 @@ class LayoutBackend:
                         Node.js or ELK worker is not available. Default False
                         allows fallback to grid layout with warnings.
         """
-        base = Path(__file__).resolve().parents[3]
+        base = Path(__file__).resolve().parents[2]
         self.worker_path = worker_path or base / "layout_service" / "elk_worker.js"
         self._require_elk = require_elk
         self._elk_available: Optional[bool] = None

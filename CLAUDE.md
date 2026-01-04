@@ -1,5 +1,12 @@
 # Development Notes
 
+## Repository Structure
+- `PIDWorkbench/` is the workbench package directory (must be this exact name when installed to FreeCAD Mod/)
+- `Init.py` and `InitGui.py` inside `PIDWorkbench/` for FreeCAD discovery
+- `vendor/` alongside `PIDWorkbench/` at repo root
+- `package.xml` uses `subdirectory=PIDWorkbench` to point FreeCAD to the workbench code
+- Python dependencies (`pydexpi`, `lxml`) are optional - workbench has fallback parsers
+
 ## Architecture decisions
 - DEXPI JSON stored in `PIDProject.DexpiJson` is the single source of truth.
 - Scripted FreeCAD objects mirror DEXPI entities: `PIDProject` (container), `PIDComponent`, `PIDPort`, and `PIDLine`.

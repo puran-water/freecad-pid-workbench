@@ -30,10 +30,9 @@ except Exception:  # pragma: no cover - during editable installs or tests
     __version__ = "0.0.0"
 
 # Add project root to sys.path so vendor imports work
-# addon/PIDWorkbench/__init__.py -> addon/PIDWorkbench -> addon -> project_root
+# PIDWorkbench/__init__.py -> PIDWorkbench -> project_root (1 level up)
 _PACKAGE_DIR = Path(__file__).parent
-_ADDON_DIR = _PACKAGE_DIR.parent
-_PROJECT_ROOT = _ADDON_DIR.parent
+_PROJECT_ROOT = _PACKAGE_DIR.parent
 
 # Add project root to path for vendor imports (if not already present)
 if str(_PROJECT_ROOT) not in sys.path:
