@@ -17,8 +17,8 @@
 
   <author email="support@circleh2o.com">Circle H2O LLC</author>
 
-  <!-- Icon path relative to repo root -->
-  <icon>PIDWorkbench/resources/icons/PIDWorkbench.svg</icon>
+  <!-- Icon path relative to subdirectory (PIDWorkbench/) -->
+  <icon>resources/icons/PIDWorkbench.svg</icon>
 
   <!-- FreeCAD version requirements -->
   <freecadmin>0.21</freecadmin>
@@ -44,7 +44,7 @@
       <classname>PIDWorkbench</classname>
       <!-- Workbench code is under PIDWorkbench/ at repo root -->
       <subdirectory>PIDWorkbench</subdirectory>
-      <icon>PIDWorkbench/resources/icons/PIDWorkbench.svg</icon>
+      <icon>resources/icons/PIDWorkbench.svg</icon>
       <tag>Engineering</tag>
       <tag>P&amp;ID</tag>
       <tag>DEXPI</tag>

@@ -29,10 +29,25 @@ try:
 except Exception:  # pragma: no cover - during editable installs or tests
     __version__ = "0.0.0"
 
-# Add project root to sys.path so vendor imports work
-# PIDWorkbench/__init__.py -> PIDWorkbench -> project_root (1 level up)
-_PACKAGE_DIR = Path(__file__).parent
-_PROJECT_ROOT = _PACKAGE_DIR.parent
+# Add project root to sys.path so vendor imports work.
+# FreeCAD's exec() context doesn't define __file__, so we need fallbacks.
+try:
+    # Normal Python context (tests, direct import)
+    _PACKAGE_DIR = Path(__file__).parent
+    _PROJECT_ROOT = _PACKAGE_DIR.parent
+except NameError:
+    # FreeCAD exec() context - use FreeCAD's path APIs
+    import os
+    try:
+        import FreeCAD as _FreeCAD
+        _PROJECT_ROOT = Path(os.path.join(_FreeCAD.getUserAppDataDir(), "Mod", "PIDWorkbench"))
+        if not _PROJECT_ROOT.exists():
+            _PROJECT_ROOT = Path(os.path.join(_FreeCAD.getResourceDir(), "Mod", "PIDWorkbench"))
+        _PACKAGE_DIR = _PROJECT_ROOT / "PIDWorkbench"
+    except ImportError:
+        # Last resort - assume current directory
+        _PROJECT_ROOT = Path.cwd()
+        _PACKAGE_DIR = _PROJECT_ROOT / "PIDWorkbench"
 
 # Add project root to path for vendor imports (if not already present)
 if str(_PROJECT_ROOT) not in sys.path:
