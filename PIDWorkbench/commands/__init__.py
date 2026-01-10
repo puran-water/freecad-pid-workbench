@@ -9,6 +9,7 @@ from .export_cmd import PIDExportCommand
 from .add_component_cmd import PIDAddComponentCommand
 from .connect_cmd import PIDConnectCommand
 from .validate_cmd import PIDValidateCommand
+from .techdraw_cmd import PIDTechDrawCommand
 
 COMMAND_IDS = [
     "PID_ImportDEXPI",
@@ -16,6 +17,7 @@ COMMAND_IDS = [
     "PID_AddComponent",
     "PID_Connect",
     "PID_Validate",
+    "PID_ExportTechDraw",
 ]
 
 _COMMAND_MAP: Dict[str, Type] = {
@@ -24,6 +26,7 @@ _COMMAND_MAP: Dict[str, Type] = {
     "PID_AddComponent": PIDAddComponentCommand,
     "PID_Connect": PIDConnectCommand,
     "PID_Validate": PIDValidateCommand,
+    "PID_ExportTechDraw": PIDTechDrawCommand,
 }
 
 

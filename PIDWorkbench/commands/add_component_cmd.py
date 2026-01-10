@@ -13,7 +13,7 @@ import logging
 import uuid
 from typing import Any, Dict, List, Optional
 
-from .. import freecad_available, gui_available
+from .. import freecad_available, gui_available, get_icon_path
 from ..backend.symbol_backend import SymbolBackend
 
 _logger = logging.getLogger(__name__)
@@ -201,7 +201,7 @@ class PIDAddComponentCommand:
         return {
             "MenuText": "Add Component...",
             "ToolTip": "Insert a component from the symbol library",
-            "Pixmap": "PIDAddComponent.svg",
+            "Pixmap": get_icon_path("PIDAddComponent.svg"),
         }
 
     def IsActive(self):  # pragma: no cover - FreeCAD runtime hook

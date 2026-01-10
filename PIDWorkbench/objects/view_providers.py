@@ -3,6 +3,10 @@
 These view providers handle the visual representation of P&ID objects
 in the FreeCAD 3D view. They use Coin3D (pivy) for 2D drawing.
 
+REFACTORED (Phase 3): PIDComponentViewProvider now renders 2D SVG symbols
+using SoLineSet instead of 3D boxes. This provides engineering-grade
+P&ID drawings using the ISO 10628 symbol library.
+
 FreeCAD Best Practices:
 - attach(): Set up the scene graph root node
 - updateData(): React to property changes on the model object
@@ -13,9 +17,12 @@ FreeCAD Best Practices:
 """
 from __future__ import annotations
 
-from typing import Any, List, Optional
+import logging
+from typing import Any, List, Optional, Tuple
 
 from .. import freecad_available, gui_available
+
+_logger = logging.getLogger(__name__)
 
 if freecad_available():
     import FreeCAD as App  # type: ignore
@@ -55,22 +62,65 @@ class _BaseViewProvider:
         """Set up the scene graph for this object.
 
         Called when the view provider is attached to a view object.
-        Creates the Coin3D root node and display modes.
+        Creates the Coin3D nodes and adds them to the active view's scene graph.
+
+        Note: FreeCAD's addDisplayMode() doesn't properly render LineSet for
+        App::FeaturePython objects. We add directly to the active view's scene
+        graph and manage visibility ourselves.
+
+        IMPORTANT: Subclasses should call super().attach() first to create the
+        default_mode separator, then add their geometry children, and finally
+        call self._add_to_scene() to add the complete separator to the scene graph.
         """
         self.Object = vobj.Object if hasattr(vobj, "Object") else None
         self.ViewObject = vobj
+        self._in_scene = False
 
         # Create root separator for this object's geometry
         if coin:
-            self.switch = coin.SoSwitch()
-            self.switch.whichChild = coin.SO_SWITCH_ALL
-
-            # Default display mode: simple geometry
+            # Default display mode: separator containing all geometry
             self.default_mode = coin.SoSeparator()
-            self.switch.addChild(self.default_mode)
+            self.default_mode.setName("PID_Default")
+            # NOTE: Do NOT call _add_to_scene() here - let subclasses do it
+            # after they have set up their geometry children
 
-            # Add to view object's root
-            vobj.RootNode.addChild(self.switch)
+    def _add_to_scene(self) -> None:  # pragma: no cover - FreeCAD runtime hook
+        """Add geometry to active view's scene graph."""
+        if not coin or not Gui:
+            return
+        if self._in_scene:
+            return
+        if not hasattr(self, "default_mode"):
+            return
+
+        try:
+            view = Gui.ActiveDocument.ActiveView
+            if view:
+                sg = view.getSceneGraph()
+                if sg:
+                    sg.addChild(self.default_mode)
+                    self._in_scene = True
+        except Exception as exc:
+            _logger.warning("Failed to add to scene graph: %s", exc)
+
+    def _remove_from_scene(self) -> None:  # pragma: no cover - FreeCAD runtime hook
+        """Remove geometry from active view's scene graph."""
+        if not coin or not Gui:
+            return
+        if not self._in_scene:
+            return
+        if not hasattr(self, "default_mode"):
+            return
+
+        try:
+            view = Gui.ActiveDocument.ActiveView
+            if view:
+                sg = view.getSceneGraph()
+                if sg:
+                    sg.removeChild(self.default_mode)
+                    self._in_scene = False
+        except Exception as exc:
+            _logger.warning("Failed to remove from scene graph: %s", exc)
 
     def updateData(self, obj, prop: str) -> None:  # pragma: no cover - FreeCAD runtime hook
         """React to changes in the model object's properties.
@@ -85,8 +135,13 @@ class _BaseViewProvider:
         """React to changes in view properties.
 
         Called when a view property (like Visibility, DisplayMode) changes.
+        Manages visibility by adding/removing from scene graph.
         """
-        pass
+        if prop == "Visibility":
+            if vobj.Visibility:
+                self._add_to_scene()
+            else:
+                self._remove_from_scene()
 
     def onDocumentRestored(self, vobj) -> None:  # pragma: no cover - FreeCAD runtime hook
         """Restore view provider after document load.
@@ -141,6 +196,7 @@ class _BaseViewProvider:
         """Called during document restore - nothing to restore since __getstate__ returns None."""
         # Initialize Object to None; it will be set properly in onDocumentRestored
         self.Object = None
+        self._in_scene = False
 
 
 class PIDProjectViewProvider(_BaseViewProvider):
@@ -167,10 +223,16 @@ class PIDProjectViewProvider(_BaseViewProvider):
 class PIDComponentViewProvider(_BaseViewProvider):
     """View provider for equipment/instrument components.
 
-    Renders a simple 2D symbol representation in the 3D view.
+    REFACTORED (Phase 3): Renders 2D SVG symbols using SoLineSet.
+    Falls back to a simple rectangle if no symbol found.
     """
 
     IconName = "PIDComponent.svg"
+
+    # Scale factor for SVG units to FreeCAD units (mm)
+    # SVG symbols are typically in normalized units (~40x40 for DEXPI symbols)
+    # Scale up to make visible in P&ID layout (typical equipment ~40-60mm)
+    SVG_SCALE = 2.0
 
     def claimChildren(self):  # pragma: no cover - FreeCAD runtime hook
         """Return list of child objects (ports) to display under this item in the tree."""
@@ -184,33 +246,82 @@ class PIDComponentViewProvider(_BaseViewProvider):
         super().attach(vobj)
 
         if coin and hasattr(self, "default_mode"):
-            # Create a simple box representation for the component
-            self.coords = coin.SoCoordinate3()
-            self.face_set = coin.SoFaceSet()
-
-            # Material for coloring
-            self.material = coin.SoMaterial()
-            self.material.diffuseColor = coin.SbColor(0.2, 0.6, 0.8)  # Light blue
-
-            # Transform for positioning
+            # Transform for positioning and rotation
             self.transform = coin.SoTransform()
+
+            # Draw style for line width
+            self.draw_style = coin.SoDrawStyle()
+            self.draw_style.lineWidth = 2.0  # Slightly thicker for visibility
+
+            # Base color for lines (SoBaseColor works better than SoMaterial for lines)
+            self.base_color = coin.SoBaseColor()
+            self.base_color.rgb = coin.SbColor(0.1, 0.1, 0.1)  # Dark gray/black
+
+            # Coordinates for SVG geometry
+            self.coords = coin.SoCoordinate3()
+
+            # LineSet for 2D polyline rendering (NOT FaceSet for 3D)
+            self.line_set = coin.SoLineSet()
 
             # Build scene graph
             self.default_mode.addChild(self.transform)
-            self.default_mode.addChild(self.material)
+            self.default_mode.addChild(self.draw_style)
+            self.default_mode.addChild(self.base_color)
             self.default_mode.addChild(self.coords)
-            self.default_mode.addChild(self.face_set)
+            self.default_mode.addChild(self.line_set)
+
+            # Cache for symbol geometry
+            self._symbol_geom = None
+            self._symbol_id = None
 
             # Initial geometry
             self._update_geometry()
 
+            # Add to scene graph AFTER geometry is set up
+            self._add_to_scene()
+
     def updateData(self, obj, prop: str) -> None:  # pragma: no cover - FreeCAD runtime hook
         """Update visuals when component properties change."""
         if prop in ("Placement", "PositionX", "PositionY", "Rotation"):
+            self._update_transform()
+        elif prop == "DexpiClass":
+            # Symbol may have changed - reload geometry
+            self._symbol_geom = None
+            self._symbol_id = None
             self._update_geometry()
 
+    def _update_transform(self) -> None:  # pragma: no cover - FreeCAD runtime hook
+        """Update position/rotation transform without reloading geometry."""
+        if not coin or not hasattr(self, "transform"):
+            return
+
+        obj = self.Object
+        if not obj:
+            return
+
+        # Get position
+        x, y = 0.0, 0.0
+        if hasattr(obj, "Placement") and obj.Placement:
+            x = obj.Placement.Base.x
+            y = obj.Placement.Base.y
+        elif hasattr(obj, "PositionX"):
+            x = getattr(obj, "PositionX", 0)
+            y = getattr(obj, "PositionY", 0)
+
+        self.transform.translation = coin.SbVec3f(x, y, 0)
+
+        # Apply rotation
+        rotation = getattr(obj, "Rotation", 0)
+        if rotation:
+            import math
+            self.transform.rotation.setValue(
+                coin.SbVec3f(0, 0, 1), rotation * math.pi / 180
+            )
+        else:
+            self.transform.rotation.setValue(coin.SbVec3f(0, 0, 1), 0)
+
     def _update_geometry(self) -> None:  # pragma: no cover - FreeCAD runtime hook
-        """Update the component's visual geometry."""
+        """Update the component's visual geometry from SVG symbol."""
         if not coin or not hasattr(self, "coords"):
             return
 
@@ -218,32 +329,114 @@ class PIDComponentViewProvider(_BaseViewProvider):
         if not obj:
             return
 
-        # Get position from Placement or individual properties
-        x, y = 0.0, 0.0
-        if hasattr(obj, "Placement"):
-            x = obj.Placement.Base.x
-            y = obj.Placement.Base.y
-        elif hasattr(obj, "PositionX"):
-            x = getattr(obj, "PositionX", 0)
-            y = getattr(obj, "PositionY", 0)
+        # Update transform first
+        self._update_transform()
 
-        # Update transform
-        self.transform.translation = coin.SbVec3f(x, y, 0)
+        # Get DEXPI class to look up symbol
+        dexpi_class = getattr(obj, "DexpiClass", None)
+        if not dexpi_class:
+            self._render_fallback_box()
+            return
 
-        rotation = getattr(obj, "Rotation", 0)
-        if rotation:
-            self.transform.rotation.setValue(coin.SbVec3f(0, 0, 1), rotation * 3.14159 / 180)
+        # Try to load SVG geometry
+        geom = self._load_symbol_geometry(dexpi_class)
+        if geom and geom.coordinates:
+            self._render_svg_geometry(geom)
+        else:
+            self._render_fallback_box()
 
-        # Create a simple rectangle (40x40 units) centered at origin
+    def _load_symbol_geometry(self, dexpi_class: str):  # pragma: no cover - FreeCAD runtime hook
+        """Load SVG geometry for a DEXPI class.
+
+        Args:
+            dexpi_class: DEXPI equipment class name
+
+        Returns:
+            CoinGeometry or None
+        """
+        try:
+            from ..backend.svg_renderer import SVGRenderer
+            from ..backend.symbol_backend import SymbolBackend
+
+            # Get symbol ID from SymbolBackend
+            backend = SymbolBackend()
+            symbol = backend.get_symbol_for_class(dexpi_class, strict=False)
+
+            if not symbol or symbol.get("_placeholder"):
+                _logger.debug("No symbol for class '%s', using fallback", dexpi_class)
+                return None
+
+            symbol_id = symbol.get("id")
+            if not symbol_id:
+                return None
+
+            # Check cache
+            if self._symbol_id == symbol_id and self._symbol_geom:
+                return self._symbol_geom
+
+            # Load from SVGRenderer
+            renderer = SVGRenderer()
+            geom = renderer.get_coin_geometry(symbol_id)
+
+            if geom:
+                self._symbol_id = symbol_id
+                self._symbol_geom = geom
+                _logger.debug(
+                    "Loaded symbol '%s' for class '%s': %d points",
+                    symbol_id, dexpi_class, len(geom.coordinates)
+                )
+
+            return geom
+
+        except Exception as exc:
+            _logger.warning("Failed to load symbol for '%s': %s", dexpi_class, exc)
+            return None
+
+    def _render_svg_geometry(self, geom) -> None:  # pragma: no cover - FreeCAD runtime hook
+        """Render SVG geometry as Coin3D line set.
+
+        Args:
+            geom: CoinGeometry from SVGRenderer
+        """
+        if not geom.coordinates:
+            self._render_fallback_box()
+            return
+
+        # Scale and center the geometry
+        scale = self.SVG_SCALE
+        cx, cy = geom.center
+
+        # Transform coordinates: center and scale
+        points = []
+        for x, y, z in geom.coordinates:
+            px = (x - cx) * scale
+            py = (y - cy) * scale  # Y already flipped in SVGRenderer
+            points.append((px, py, 0.0))
+
+        # Set coordinates
+        self.coords.point.setValues(0, len(points), points)
+
+        # Set line counts for each polyline
+        # line_counts contains number of vertices per polyline
+        if geom.line_counts:
+            self.line_set.numVertices.setValues(0, len(geom.line_counts), geom.line_counts)
+        else:
+            # Single polyline with all points
+            self.line_set.numVertices.setValue(len(points))
+
+    def _render_fallback_box(self) -> None:  # pragma: no cover - FreeCAD runtime hook
+        """Render a simple rectangle when no symbol is available."""
         size = 20.0
+        # Rectangle as closed polyline (5 points)
         points = [
             (-size, -size, 0),
             (size, -size, 0),
             (size, size, 0),
             (-size, size, 0),
+            (-size, -size, 0),  # Close
         ]
         self.coords.point.setValues(0, len(points), points)
-        self.face_set.numVertices.setValue(4)
+        self.line_set.numVertices.setValue(5)
 
 
 class PIDPortViewProvider(_BaseViewProvider):
@@ -259,20 +452,25 @@ class PIDPortViewProvider(_BaseViewProvider):
         super().attach(vobj)
 
         if coin and hasattr(self, "default_mode"):
-            # Create a small circle for the port
+            # Transform for positioning
             self.transform = coin.SoTransform()
-            self.material = coin.SoMaterial()
-            self.material.diffuseColor = coin.SbColor(0.8, 0.2, 0.2)  # Red
+
+            # Base color (red for visibility)
+            self.base_color = coin.SoBaseColor()
+            self.base_color.rgb = coin.SbColor(0.8, 0.2, 0.2)  # Red
 
             # Use a simple sphere for now (visible as circle in 2D view)
             self.sphere = coin.SoSphere()
             self.sphere.radius = 3.0
 
             self.default_mode.addChild(self.transform)
-            self.default_mode.addChild(self.material)
+            self.default_mode.addChild(self.base_color)
             self.default_mode.addChild(self.sphere)
 
             self._update_geometry()
+
+            # Add to scene graph AFTER geometry is set up
+            self._add_to_scene()
 
     def updateData(self, obj, prop: str) -> None:  # pragma: no cover - FreeCAD runtime hook
         """Update visuals when port properties change."""
@@ -325,25 +523,30 @@ class PIDLineViewProvider(_BaseViewProvider):
         super().attach(vobj)
 
         if coin and hasattr(self, "default_mode"):
+            # Draw style for line width
+            self.draw_style = coin.SoDrawStyle()
+            self.draw_style.lineWidth = 2.0
+
+            # Base color for lines
+            self.base_color = coin.SoBaseColor()
+            self.base_color.rgb = coin.SbColor(0.1, 0.1, 0.1)  # Dark gray
+
             # Line coordinates
             self.coords = coin.SoCoordinate3()
 
             # Line set for polyline rendering
             self.line_set = coin.SoLineSet()
 
-            # Material and style
-            self.material = coin.SoMaterial()
-            self.material.diffuseColor = coin.SbColor(0.1, 0.1, 0.1)  # Dark gray
-
-            self.draw_style = coin.SoDrawStyle()
-            self.draw_style.lineWidth = 2.0
-
-            self.default_mode.addChild(self.material)
+            # Build scene graph in correct order
             self.default_mode.addChild(self.draw_style)
+            self.default_mode.addChild(self.base_color)
             self.default_mode.addChild(self.coords)
             self.default_mode.addChild(self.line_set)
 
             self._update_geometry()
+
+            # Add to scene graph AFTER geometry is set up
+            self._add_to_scene()
 
     def updateData(self, obj, prop: str) -> None:  # pragma: no cover - FreeCAD runtime hook
         """Update visuals when line properties change."""

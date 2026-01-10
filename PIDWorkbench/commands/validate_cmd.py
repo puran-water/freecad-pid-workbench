@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from .. import freecad_available, gui_available
+from .. import freecad_available, gui_available, get_icon_path
 from ..backend.dexpi_backend import DexpiBackend
 from ..exceptions import ValidationError
 
@@ -273,7 +273,7 @@ class PIDValidateCommand:
         return {
             "MenuText": "Validate Model...",
             "ToolTip": "Validate the current DEXPI model and FreeCAD objects",
-            "Pixmap": "PIDValidate.svg",
+            "Pixmap": get_icon_path("PIDValidate.svg"),
         }
 
     def IsActive(self):  # pragma: no cover - FreeCAD runtime hook

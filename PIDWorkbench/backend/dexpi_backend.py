@@ -328,8 +328,55 @@ class DexpiBackend:
 
         root = tree.getroot()
 
-        # Handle namespace
-        ns = {"dexpi": "http://www.DEXPI.org/schemas/DEXPI/1-2"}
+        # Handle namespace - detect from root element's tag
+        # ElementTree represents namespaced tags as {namespace}localname
+        ns_uri = ""
+        if root.tag.startswith("{"):
+            ns_uri = root.tag[1:root.tag.index("}")]
+
+        # Build namespace dict for prefixed queries (use "d" as prefix)
+        ns = {"d": ns_uri} if ns_uri else {}
+
+        # Helper to find elements in either namespaced or non-namespaced form
+        def find_elements(parent, local_name):
+            """Find elements by local name, handling namespace."""
+            results = []
+            if ns_uri:
+                # Try with namespace prefix
+                results = parent.findall(f".//d:{local_name}", ns)
+            if not results:
+                # Try without namespace (for non-namespaced XML)
+                results = parent.findall(f".//{local_name}")
+            if not results:
+                # Try with explicit namespace URI in tag
+                results = parent.findall(f".//{{{ns_uri}}}{local_name}")
+            return results
+
+        def find_element(parent, local_name):
+            """Find single element by local name, handling namespace."""
+            if ns_uri:
+                elem = parent.find(f".//d:{local_name}", ns)
+                if elem is not None:
+                    return elem
+            elem = parent.find(f".//{local_name}")
+            if elem is not None:
+                return elem
+            if ns_uri:
+                elem = parent.find(f".//{{{ns_uri}}}{local_name}")
+            return elem
+
+        def find_child(parent, local_name):
+            """Find direct child element by local name, handling namespace."""
+            if ns_uri:
+                elem = parent.find(f"d:{local_name}", ns)
+                if elem is not None:
+                    return elem
+            elem = parent.find(local_name)
+            if elem is not None:
+                return elem
+            if ns_uri:
+                elem = parent.find(f"{{{ns_uri}}}{local_name}")
+            return elem
 
         result: Dict[str, Any] = {
             "metadata": {},
@@ -338,27 +385,28 @@ class DexpiBackend:
         }
 
         # Extract plant information
-        plant_info = root.find(".//PlantInformation", ns) or root.find(".//PlantInformation")
+        plant_info = find_element(root, "PlantInformation")
         if plant_info is not None:
             result["metadata"] = {
-                "project_name": self._get_text(plant_info, "UniversalID", ns),
-                "description": self._get_text(plant_info, "Description", ns),
-                "date": self._get_text(plant_info, "Date", ns),
+                "project_name": self._get_text_ns(plant_info, "UniversalID", ns, ns_uri),
+                "description": self._get_text_ns(plant_info, "Description", ns, ns_uri),
+                "date": self._get_text_ns(plant_info, "Date", ns, ns_uri),
             }
 
-        # Extract equipment
-        drawing = root.find(".//Drawing", ns) or root.find(".//Drawing")
-        if drawing is not None:
-            for equip_elem in drawing.findall(".//Equipment", ns) + drawing.findall(".//Equipment"):
-                equip = self._parse_equipment(equip_elem, ns)
-                if equip:
-                    result["equipment"].append(equip)
+        # Extract equipment - search from root since Drawing might not exist
+        drawing = find_element(root, "Drawing")
+        search_root = drawing if drawing is not None else root
 
-            # Extract piping segments
-            for seg_elem in drawing.findall(".//PipingNetworkSegment", ns) + drawing.findall(".//PipingNetworkSegment"):
-                conn = self._parse_piping_segment(seg_elem, ns)
-                if conn:
-                    result["connections"].append(conn)
+        for equip_elem in find_elements(search_root, "Equipment"):
+            equip = self._parse_equipment_ns(equip_elem, ns, ns_uri)
+            if equip:
+                result["equipment"].append(equip)
+
+        # Extract piping segments
+        for seg_elem in find_elements(search_root, "PipingNetworkSegment"):
+            conn = self._parse_piping_segment_ns(seg_elem, ns, ns_uri)
+            if conn:
+                result["connections"].append(conn)
 
         if not result["equipment"]:
             _logger.warning(
@@ -491,6 +539,157 @@ class DexpiBackend:
         """Get text content of a child element."""
         elem = parent.find(tag, ns) or parent.find(tag)
         return elem.text if elem is not None and elem.text else ""
+
+    def _get_text_ns(self, parent: ET.Element, tag: str, ns: Dict[str, str], ns_uri: str) -> str:
+        """Get text content of a child element, handling namespaces."""
+        elem = None
+        if ns_uri:
+            elem = parent.find(f"d:{tag}", ns)
+            if elem is None:
+                elem = parent.find(f"{{{ns_uri}}}{tag}")
+        if elem is None:
+            elem = parent.find(tag)
+        return elem.text if elem is not None and elem.text else ""
+
+    def _find_child_ns(self, parent: ET.Element, tag: str, ns: Dict[str, str], ns_uri: str) -> Optional[ET.Element]:
+        """Find direct child element, handling namespaces."""
+        elem = None
+        if ns_uri:
+            elem = parent.find(f"d:{tag}", ns)
+            if elem is None:
+                elem = parent.find(f"{{{ns_uri}}}{tag}")
+        if elem is None:
+            elem = parent.find(tag)
+        return elem
+
+    def _find_children_ns(self, parent: ET.Element, tag: str, ns: Dict[str, str], ns_uri: str) -> List[ET.Element]:
+        """Find all child elements with given tag, handling namespaces."""
+        results = []
+        if ns_uri:
+            results = parent.findall(f"d:{tag}", ns)
+            if not results:
+                results = parent.findall(f"{{{ns_uri}}}{tag}")
+        if not results:
+            results = parent.findall(tag)
+        return results
+
+    def _parse_equipment_ns(self, elem: ET.Element, ns: Dict[str, str], ns_uri: str) -> Optional[Dict[str, Any]]:
+        """Parse an Equipment element into a dictionary (namespace-aware)."""
+        equip_id = elem.get("ID", "")
+        if not equip_id:
+            _logger.warning("Equipment element missing required ID attribute")
+            return None
+
+        tag_name = elem.get("TagName", "")
+        equip_class = elem.get("ComponentClass", "Equipment")
+
+        # Get position
+        pos_elem = self._find_child_ns(elem, "Position", ns, ns_uri)
+        x, y = 0.0, 0.0
+        if pos_elem is not None:
+            try:
+                x = float(pos_elem.get("X", 0))
+                y = float(pos_elem.get("Y", 0))
+            except ValueError as e:
+                _logger.warning("Invalid position values for %s: %s", equip_id, e)
+
+        # Get nozzles
+        nozzles = []
+        for nozzle_elem in self._find_children_ns(elem, "Nozzle", ns, ns_uri):
+            nozzle = self._parse_nozzle_ns(nozzle_elem, ns, ns_uri)
+            if nozzle:
+                nozzles.append(nozzle)
+
+        # Get generic attributes
+        attributes = self._parse_generic_attributes_ns(elem, ns, ns_uri)
+
+        return {
+            "id": equip_id,
+            "tag": tag_name,
+            "type": equip_class,
+            "x": x,
+            "y": y,
+            "nozzles": nozzles,
+            "attributes": attributes,
+        }
+
+    def _parse_nozzle_ns(self, elem: ET.Element, ns: Dict[str, str], ns_uri: str) -> Optional[Dict[str, Any]]:
+        """Parse a Nozzle element into a dictionary (namespace-aware)."""
+        nozzle_id = elem.get("ID", "")
+        if not nozzle_id:
+            _logger.warning("Nozzle element missing required ID attribute")
+            return None
+
+        tag_name = elem.get("TagName", "")
+
+        pos_elem = self._find_child_ns(elem, "Position", ns, ns_uri)
+        x, y = 0.0, 0.0
+        if pos_elem is not None:
+            try:
+                x = float(pos_elem.get("X", 0))
+                y = float(pos_elem.get("Y", 0))
+            except ValueError:
+                pass
+
+        return {
+            "id": nozzle_id,
+            "tag": tag_name,
+            "x": x,
+            "y": y,
+            "_absolute_coords": True,
+        }
+
+    def _parse_piping_segment_ns(self, elem: ET.Element, ns: Dict[str, str], ns_uri: str) -> Optional[Dict[str, Any]]:
+        """Parse a PipingNetworkSegment element into a dictionary (namespace-aware)."""
+        seg_id = elem.get("ID", "")
+        if not seg_id:
+            _logger.warning("PipingNetworkSegment element missing required ID attribute")
+            return None
+
+        tag_name = elem.get("TagName", "")
+
+        # Get connection
+        conn_elem = self._find_child_ns(elem, "Connection", ns, ns_uri)
+        source_id, target_id = "", ""
+        if conn_elem is not None:
+            source_id = conn_elem.get("SourceID", "")
+            target_id = conn_elem.get("TargetID", "")
+
+        # Get centerline waypoints
+        waypoints = []
+        centerline = self._find_child_ns(elem, "CenterLine", ns, ns_uri)
+        if centerline is not None:
+            for coord in self._find_children_ns(centerline, "Coordinate", ns, ns_uri):
+                try:
+                    waypoints.append({
+                        "x": float(coord.get("X", 0)),
+                        "y": float(coord.get("Y", 0)),
+                    })
+                except ValueError:
+                    pass
+
+        attributes = self._parse_generic_attributes_ns(elem, ns, ns_uri)
+
+        return {
+            "id": seg_id,
+            "tag": tag_name,
+            "source": source_id,
+            "target": target_id,
+            "waypoints": waypoints,
+            "attributes": attributes,
+        }
+
+    def _parse_generic_attributes_ns(self, elem: ET.Element, ns: Dict[str, str], ns_uri: str) -> Dict[str, str]:
+        """Extract GenericAttributes from an element (namespace-aware)."""
+        attrs = {}
+        container = self._find_child_ns(elem, "GenericAttributes", ns, ns_uri)
+        if container is not None:
+            for attr in self._find_children_ns(container, "GenericAttribute", ns, ns_uri):
+                name = attr.get("Name", "")
+                value = attr.get("Value", "")
+                if name:
+                    attrs[name] = value
+        return attrs
 
     def _model_to_dict(self, model) -> Dict[str, Any]:
         """Convert a pydexpi model to dictionary format.
@@ -1011,7 +1210,11 @@ class DexpiBackend:
 
         # Use pydexpi for full validation if available
         # Per pyDEXPI API, use JsonSerializer.dict_to_model() for conversion
-        if self._pydexpi_available and self.json_serializer:
+        # Skip pydexpi validation for minimal/empty models - it requires full DEXPI structure
+        has_content = (
+            model.get("equipment") or model.get("piping_network_segments") or model.get("instrumentation")
+        )
+        if self._pydexpi_available and self.json_serializer and has_content:
             try:
                 self.json_serializer.dict_to_model(model)
             except Exception as e:

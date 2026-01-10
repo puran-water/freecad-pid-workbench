@@ -17,7 +17,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from .. import freecad_available, gui_available
+from .. import freecad_available, gui_available, get_icon_path
 from ..backend.dexpi_backend import DexpiBackend, LayoutMetadata
 from ..exceptions import ExportError, MissingDependencyError, ValidationError
 
@@ -261,7 +261,7 @@ class PIDExportCommand:
         return {
             "MenuText": "Export DEXPI...",
             "ToolTip": "Export the active PIDProject to DEXPI JSON or Proteus XML",
-            "Pixmap": "PIDExport.svg",
+            "Pixmap": get_icon_path("PIDExport.svg"),
         }
 
     def IsActive(self):  # pragma: no cover - FreeCAD runtime hook

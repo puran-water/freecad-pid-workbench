@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .. import freecad_available, gui_available
+from .. import freecad_available, gui_available, get_icon_path
 from ..backend.dexpi_backend import DexpiBackend
 from ..backend.layout_backend import LayoutBackend
 from ..backend.symbol_backend import SymbolBackend
@@ -31,7 +31,7 @@ class PIDImportCommand:
         return {
             "MenuText": "Import DEXPI",
             "ToolTip": "Import a DEXPI P&ID from JSON or Proteus XML",
-            "Pixmap": "PIDImport.svg",
+            "Pixmap": get_icon_path("PIDImport.svg"),
         }
 
     def IsActive(self):  # pragma: no cover - FreeCAD runtime hook

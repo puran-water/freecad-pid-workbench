@@ -37,7 +37,16 @@ if gui_available():
 else:  # pragma: no cover - headless
     Gui = None  # type: ignore
 
-from PIDWorkbench.commands import COMMAND_IDS, register_commands
+# Import commands with error handling - FreeCAD may suppress import errors
+_import_error = None
+try:
+    from PIDWorkbench.commands import COMMAND_IDS, register_commands
+except Exception as e:
+    _import_error = e
+    COMMAND_IDS = []
+    register_commands = None
+    if App:
+        App.Console.PrintError(f"PIDWorkbench: Failed to import commands: {e}\n")
 
 
 class PIDWorkbench(Gui.Workbench if Gui else object):
@@ -58,6 +67,23 @@ class PIDWorkbench(Gui.Workbench if Gui else object):
 
     def Initialize(self) -> None:
         """Load commands and populate default toolbars/menus."""
+        global _import_error, register_commands, COMMAND_IDS
+
+        # If initial import failed, retry now that FreeCAD is fully loaded
+        if register_commands is None:
+            if App:
+                App.Console.PrintWarning(f"PIDWorkbench: Retrying command import (initial error: {_import_error})\n")
+            try:
+                from PIDWorkbench.commands import COMMAND_IDS as cmd_ids, register_commands as reg_cmds
+                COMMAND_IDS = cmd_ids
+                register_commands = reg_cmds
+                _import_error = None
+            except Exception as e:
+                if App:
+                    App.Console.PrintError(f"PIDWorkbench: Command import retry failed: {e}\n")
+                    import traceback
+                    App.Console.PrintError(traceback.format_exc())
+                return
 
         register_commands()
         if Gui:

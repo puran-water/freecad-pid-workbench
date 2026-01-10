@@ -102,6 +102,15 @@ class PIDComponentProxy:
             )
             obj.Rotation = 0.0
 
+        # Placement for visual positioning (synced with PositionX/Y)
+        if not hasattr(obj, "Placement"):
+            obj.addProperty(
+                "App::PropertyPlacement", "Placement", "PID",
+                "Component placement (position and rotation)"
+            )
+            if App:
+                obj.Placement = App.Placement()
+
         # Extra DEXPI attributes for round-trip
         if not hasattr(obj, "MetaJson"):
             obj.addProperty(
@@ -122,23 +131,34 @@ class PIDComponentProxy:
 
         Synchronizes property changes with the recomputation system.
         Position/rotation changes update Placement for visual sync.
+
+        Note: FreeCAD Placement sub-properties (Base, Rotation) cannot be modified
+        directly - you must assign a whole new Placement object.
         """
+        if not App:
+            return
+
         if prop in ("PositionX", "PositionY") and hasattr(obj, "Placement"):
             # Sync individual position properties with Placement
+            # Must create new Placement - can't modify Base directly
             x = getattr(obj, "PositionX", 0)
             y = getattr(obj, "PositionY", 0)
-            if App:
-                obj.Placement.Base = App.Vector(x, y, 0)
+            old_rot = obj.Placement.Rotation
+            obj.Placement = App.Placement(App.Vector(x, y, 0), old_rot)
         elif prop == "Rotation" and hasattr(obj, "Placement"):
             rot = getattr(obj, "Rotation", 0)
-            if App and rot != 0:
-                obj.Placement.Rotation = App.Rotation(App.Vector(0, 0, 1), rot)
+            if rot != 0:
+                old_base = obj.Placement.Base
+                obj.Placement = App.Placement(old_base, App.Rotation(App.Vector(0, 0, 1), rot))
         elif prop == "Placement":
             # Sync Placement back to individual properties
-            if hasattr(obj, "PositionX"):
-                obj.PositionX = obj.Placement.Base.x
-            if hasattr(obj, "PositionY"):
-                obj.PositionY = obj.Placement.Base.y
+            # Guard against recursion by checking if values actually changed
+            new_x = obj.Placement.Base.x
+            new_y = obj.Placement.Base.y
+            if hasattr(obj, "PositionX") and obj.PositionX != new_x:
+                obj.PositionX = new_x
+            if hasattr(obj, "PositionY") and obj.PositionY != new_y:
+                obj.PositionY = new_y
 
     def execute(self, obj) -> None:  # pragma: no cover - FreeCAD callback
         """Called when the object needs recomputation.

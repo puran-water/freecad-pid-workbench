@@ -20,6 +20,7 @@ __all__ = [
     "__version__",
     "freecad_available",
     "gui_available",
+    "get_icon_path",
     "lazy_import",
     "vendor_available",
 ]
@@ -74,6 +75,22 @@ def gui_available() -> bool:
         return True
     except Exception:
         return False
+
+
+def get_icon_path(icon_name: str) -> str:
+    """Get the absolute path to an icon in the resources/icons directory.
+
+    Args:
+        icon_name: Icon filename (e.g., "PIDImport.svg")
+
+    Returns:
+        Absolute path to the icon file, or the icon_name unchanged if not found.
+    """
+    icon_path = _PACKAGE_DIR / "resources" / "icons" / icon_name
+    if icon_path.exists():
+        return str(icon_path)
+    # Fallback: return the icon name unchanged (FreeCAD may find it elsewhere)
+    return icon_name
 
 
 def lazy_import(module: str) -> Any:

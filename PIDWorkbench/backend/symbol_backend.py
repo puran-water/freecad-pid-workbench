@@ -4,6 +4,11 @@ Symbols are vendor-provided SVG/geometry definitions that map DEXPI equipment
 classes to FreeCAD shapes. The backend exposes a tiny registry wrapper so the
 rest of the workbench can stay agnostic to the storage format.
 
+REFACTORED (Phase 1+5):
+- Uses SymbolRegistry.get_by_dexpi_class() for class-to-symbol lookup
+- Configurable assets search path (env var / vendor / fallback)
+- Prefers DISC (ISO 10628) symbols, falls back to NOAKA
+
 FAIL LOUDLY PHILOSOPHY:
 - When a symbol is not found and strict mode is enabled, SymbolNotFoundError
   is raised with available alternatives.
@@ -14,6 +19,7 @@ FAIL LOUDLY PHILOSOPHY:
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -21,34 +27,111 @@ from ..exceptions import SymbolNotFoundError
 
 _logger = logging.getLogger(__name__)
 
-# Try to import from vendored code
-_SYMBOL_REGISTRY = None
-_CLASS_TO_SYMBOL: Dict[str, str] = {}
-
-
+# Global singletons - lazily initialized
+_SYMBOL_REGISTRY = None  # vendor.core.symbols.SymbolRegistry
+_COMPONENT_REGISTRY = None  # vendor.core.components.ComponentRegistry
 _REGISTRY_LOAD_ERROR: Optional[Exception] = None
 
 
-_COMPONENT_REGISTRY = None
+def _get_assets_search_paths() -> List[Path]:
+    """Get list of paths to search for symbol assets.
 
-
-def _load_symbol_registry():
-    """Lazily load the symbol registry from vendored code.
-
-    If the vendored registry cannot be loaded, logs a WARNING and uses
-    an empty registry. The default symbols defined below will still work.
+    Priority:
+    1. PIDWORKBENCH_ASSETS_PATH environment variable
+    2. vendor/visualization/symbols/assets (relative to workbench)
+    3. WSL UNC path fallback (for Windows FreeCAD accessing WSL files)
+    4. ~/processeng/engineering-mcp-server/src/visualization/symbols/assets (fallback)
     """
-    global _SYMBOL_REGISTRY, _CLASS_TO_SYMBOL, _REGISTRY_LOAD_ERROR, _COMPONENT_REGISTRY
+    paths = []
+
+    # 1. Environment variable
+    env_path = os.environ.get("PIDWORKBENCH_ASSETS_PATH")
+    if env_path:
+        paths.append(Path(env_path))
+
+    # 2. Vendor directory (relative to this file)
+    # This file is at PIDWorkbench/backend/symbol_backend.py
+    workbench_root = Path(__file__).parent.parent.parent
+    vendor_path = workbench_root / "vendor" / "visualization" / "symbols" / "assets"
+    paths.append(vendor_path)
+
+    # 3. Windows AppData fallback (copied assets for FreeCAD on Windows)
+    # Python on Windows can't access files through WSL UNC paths, so use local copy
+    if os.name == "nt":
+        appdata_path = Path(os.environ.get("LOCALAPPDATA", "")) / "PIDWorkbench" / "assets"
+        paths.append(appdata_path)
+
+    # 4. Engineering MCP server fallback
+    home = Path.home()
+    mcp_path = home / "processeng" / "engineering-mcp-server" / "src" / "visualization" / "symbols" / "assets"
+    paths.append(mcp_path)
+
+    return paths
+
+
+def _find_assets_dir() -> Optional[Path]:
+    """Find the first valid assets directory with merged_catalog.json."""
+    for path in _get_assets_search_paths():
+        catalog = path / "merged_catalog.json"
+        if catalog.exists():
+            _logger.debug("Found symbol assets at: %s", path)
+            return path
+
+    _logger.warning(
+        "No symbol assets directory found. Searched:\n  %s",
+        "\n  ".join(str(p) for p in _get_assets_search_paths()),
+    )
+    return None
+
+
+def _load_registries():
+    """Lazily load the symbol and component registries from vendored code."""
+    global _SYMBOL_REGISTRY, _COMPONENT_REGISTRY, _REGISTRY_LOAD_ERROR
 
     if _SYMBOL_REGISTRY is not None:
         return
 
-    # Try to load vendored ComponentRegistry (covers all 272 DEXPI classes)
+    # Find assets directory
+    assets_dir = _find_assets_dir()
+
+    # Load SymbolRegistry (primary source for symbols)
+    try:
+        from vendor.core.symbols import SymbolRegistry, SymbolSource
+
+        if assets_dir:
+            _SYMBOL_REGISTRY = SymbolRegistry(assets_dir=assets_dir)
+            stats = _SYMBOL_REGISTRY.get_statistics()
+            _logger.info(
+                "SymbolRegistry loaded: %d symbols, %d with dexpi_class mappings",
+                stats["total"],
+                stats["with_dexpi_class"],
+            )
+        else:
+            raise FileNotFoundError("No assets directory found")
+
+    except ImportError as exc:
+        _REGISTRY_LOAD_ERROR = exc
+        _logger.warning(
+            "vendor.core.symbols not available: %s\n"
+            "Using built-in default symbols only.",
+            exc,
+        )
+        _SYMBOL_REGISTRY = None
+    except Exception as exc:
+        _REGISTRY_LOAD_ERROR = exc
+        _logger.warning(
+            "Failed to load SymbolRegistry: %s\n"
+            "Using built-in default symbols only.",
+            exc,
+        )
+        _SYMBOL_REGISTRY = None
+
+    # Load ComponentRegistry (for component definitions)
     try:
         from vendor.core.components import get_registry, ComponentType
         _COMPONENT_REGISTRY = get_registry()
         _logger.info(
-            "Vendored ComponentRegistry loaded: %d equipment, %d piping, %d instrumentation",
+            "ComponentRegistry loaded: %d equipment, %d piping, %d instrumentation",
             len(_COMPONENT_REGISTRY.get_all_by_type(ComponentType.EQUIPMENT)),
             len(_COMPONENT_REGISTRY.get_all_by_type(ComponentType.PIPING)),
             len(_COMPONENT_REGISTRY.get_all_by_type(ComponentType.INSTRUMENTATION)),
@@ -60,71 +143,8 @@ def _load_symbol_registry():
         _logger.warning("Failed to load ComponentRegistry: %s", exc)
         _COMPONENT_REGISTRY = None
 
-    # Try to load vendored SymbolRegistry
-    try:
-        from vendor.core.symbols import SymbolRegistry
-        _SYMBOL_REGISTRY = SymbolRegistry()
-        _logger.debug("Vendored symbol registry loaded successfully")
-    except ImportError as exc:
-        _REGISTRY_LOAD_ERROR = exc
-        _logger.warning(
-            "Vendored symbol registry not available: %s\n"
-            "Using built-in default symbols. Some equipment types may show as placeholders.",
-            exc,
-        )
-        _SYMBOL_REGISTRY = {}
-    except Exception as exc:
-        _REGISTRY_LOAD_ERROR = exc
-        _logger.warning(
-            "Failed to load vendored symbol registry: %s\n"
-            "Using built-in default symbols.",
-            exc,
-        )
-        _SYMBOL_REGISTRY = {}
 
-    # Build class-to-symbol mapping from ComponentRegistry if available
-    if _COMPONENT_REGISTRY:
-        _CLASS_TO_SYMBOL.clear()
-        for defn in _COMPONENT_REGISTRY._definitions.values():
-            class_name = defn.dexpi_class.__name__
-            symbol_id = defn.symbol_id or f"pid:{defn.sfiles_alias}"
-            _CLASS_TO_SYMBOL[class_name] = symbol_id
-            # Also map by alias for easier lookup
-            _CLASS_TO_SYMBOL[defn.sfiles_alias] = symbol_id
-        _logger.info("Loaded %d class-to-symbol mappings from ComponentRegistry", len(_CLASS_TO_SYMBOL))
-    else:
-        # Fallback to hardcoded mapping
-        _CLASS_TO_SYMBOL.update({
-            # Equipment
-            "Tank": "pid:tank",
-            "Vessel": "pid:vessel",
-            "CentrifugalPump": "pid:pump",
-            "Pump": "pid:pump",
-            "ReciprocatingPump": "pid:pump_reciprocating",
-            "Compressor": "pid:compressor",
-            "HeatExchanger": "pid:heat_exchanger",
-            "TubularHeatExchanger": "pid:heat_exchanger_tubular",
-            "PlateHeatExchanger": "pid:heat_exchanger_plate",
-            "ProcessColumn": "pid:column",
-            "Reactor": "pid:reactor",
-            "Mixer": "pid:mixer",
-            "Filter": "pid:filter",
-            "Separator": "pid:separator",
-            # Valves
-            "BallValve": "pid:valve_ball",
-            "GateValve": "pid:valve_gate",
-            "GlobeValve": "pid:valve_globe",
-            "CheckValve": "pid:valve_check",
-            "ButterflyValve": "pid:valve_butterfly",
-            "ControlValve": "pid:valve_control",
-            # Instrumentation
-            "Transmitter": "pid:transmitter",
-            "Indicator": "pid:indicator",
-            "Controller": "pid:controller",
-        })
-
-
-# Default symbols for fallback
+# Default symbols for fallback when registry unavailable
 DEFAULT_SYMBOLS: Dict[str, Dict[str, Any]] = {
     "pid:pump": {
         "id": "pid:pump",
@@ -169,43 +189,67 @@ DEFAULT_SYMBOLS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+# Fallback class-to-symbol mapping when SymbolRegistry unavailable
+_FALLBACK_CLASS_MAP: Dict[str, str] = {
+    "Tank": "pid:tank",
+    "Vessel": "pid:tank",
+    "CentrifugalPump": "pid:pump",
+    "Pump": "pid:pump",
+    "ReciprocatingPump": "pid:pump",
+    "Compressor": "pid:pump",
+    "HeatExchanger": "pid:heat_exchanger",
+    "PlateHeatExchanger": "pid:heat_exchanger",
+    "BallValve": "pid:valve",
+    "GateValve": "pid:valve",
+    "GlobeValve": "pid:valve",
+    "CheckValve": "pid:valve",
+    "ButterflyValve": "pid:valve",
+}
+
 
 class SymbolBackend:
     """Lookup symbol definitions from the vendored registry.
+
+    REFACTORED: Uses SymbolRegistry.get_by_dexpi_class() for class lookups
+    instead of manual _CLASS_TO_SYMBOL mapping.
 
     By default, returns placeholder symbols for unknown classes. When
     strict=True, raises SymbolNotFoundError instead.
     """
 
     def __init__(
-        self, registry: Optional[Dict[str, dict]] = None, strict: bool = False
+        self,
+        registry: Optional[Dict[str, dict]] = None,
+        strict: bool = False,
+        pydexpi_available: bool = False,  # For backward compat
     ) -> None:
         """Initialize the symbol backend.
 
         Args:
-            registry: Custom symbol registry. If None, attempts to use vendored
-                     SymbolRegistry, falling back to DEFAULT_SYMBOLS.
-            strict: If True, raise SymbolNotFoundError when a symbol is not
-                   found. Default False returns placeholders with warnings.
+            registry: Custom symbol registry dict. If None, uses vendored SymbolRegistry.
+            strict: If True, raise SymbolNotFoundError when symbol not found.
+            pydexpi_available: Deprecated, kept for backward compatibility.
         """
-        _load_symbol_registry()
+        _load_registries()
 
-        # Priority: custom registry > vendored SymbolRegistry > DEFAULT_SYMBOLS
+        # Keep reference to custom registry if provided
+        self._custom_registry = registry
+        self._strict = strict
+        self.pydexpi_available = pydexpi_available  # Backward compat
+
+        # Convert vendored registry to dict format for backward compat
         if registry:
             self.registry = registry
-        elif _SYMBOL_REGISTRY and hasattr(_SYMBOL_REGISTRY, "_symbols"):
-            # Convert vendored SymbolRegistry to dict format
+        elif _SYMBOL_REGISTRY:
             self.registry = self._convert_symbol_registry(_SYMBOL_REGISTRY)
             _logger.info(
-                "Using vendored SymbolRegistry with %d symbols", len(self.registry)
+                "Using SymbolRegistry with %d symbols", len(self.registry)
             )
         else:
             self.registry = DEFAULT_SYMBOLS
 
-        self._strict = strict
-
     def _convert_symbol_registry(self, sym_reg) -> Dict[str, dict]:
-        """Convert vendored SymbolRegistry to dict format expected by this class.
+        """Convert SymbolRegistry to dict format for backward compatibility.
 
         Args:
             sym_reg: SymbolRegistry instance from vendor.core.symbols
@@ -215,7 +259,7 @@ class SymbolBackend:
         """
         result: Dict[str, dict] = {}
         for symbol_id, info in sym_reg._symbols.items():
-            # Build port list from SymbolInfo.ports
+            # Build port list
             ports = []
             if hasattr(info, "ports") and info.ports:
                 for p in info.ports:
@@ -227,11 +271,16 @@ class SymbolBackend:
                     })
 
             # Get dimensions from bounding box
-            width = 40  # Default
+            width = 40
             height = 40
             if hasattr(info, "bounding_box") and info.bounding_box:
                 width = info.bounding_box.width or 40
                 height = info.bounding_box.height or 40
+
+            # Get SVG file path
+            svg_path = None
+            if info.file_path:
+                svg_path = str(sym_reg.assets_dir / info.file_path)
 
             result[symbol_id] = {
                 "id": info.symbol_id,
@@ -242,6 +291,7 @@ class SymbolBackend:
                 "dexpi_class": info.dexpi_class,
                 "category": info.category.value if hasattr(info.category, "value") else str(info.category),
                 "file_path": info.file_path,
+                "svg_path": svg_path,  # Full path to SVG
             }
 
         return result
@@ -253,22 +303,22 @@ class SymbolBackend:
 
     @property
     def registry_available(self) -> bool:
-        """Check if the vendored registry was loaded successfully."""
-        return _REGISTRY_LOAD_ERROR is None
+        """Check if the vendored SymbolRegistry was loaded successfully."""
+        return _SYMBOL_REGISTRY is not None
 
     def list_symbols(self) -> Iterable[str]:
         """Return available symbol identifiers."""
         return sorted(self.registry.keys())
 
     def get_symbol(self, symbol_id: str, strict: Optional[bool] = None) -> Optional[dict]:
-        """Return the symbol definition.
+        """Return the symbol definition by ID.
 
         Args:
-            symbol_id: Symbol identifier (e.g., 'pid:pump')
+            symbol_id: Symbol identifier (e.g., 'PP001A', 'pid:pump')
             strict: Override instance strict mode for this call
 
         Returns:
-            Symbol definition dictionary
+            Symbol definition dictionary or None
 
         Raises:
             SymbolNotFoundError: If strict=True and symbol not found
@@ -280,16 +330,14 @@ class SymbolBackend:
             if use_strict:
                 raise SymbolNotFoundError(
                     symbol_id,
-                    available_symbols=list(self.registry.keys()),
+                    available_symbols=list(self.registry.keys())[:20],
                 )
-            _logger.warning("Symbol '%s' not found in registry", symbol_id)
+            _logger.debug("Symbol '%s' not found in registry", symbol_id)
 
         return symbol
 
     def require_symbol(self, symbol_id: str) -> dict:
         """Get a symbol or raise SymbolNotFoundError.
-
-        Use this when a symbol is REQUIRED and cannot fall back.
 
         Args:
             symbol_id: Symbol identifier
@@ -304,7 +352,7 @@ class SymbolBackend:
         if not symbol:
             raise SymbolNotFoundError(
                 symbol_id,
-                available_symbols=list(self.registry.keys()),
+                available_symbols=list(self.registry.keys())[:20],
             )
         return symbol
 
@@ -312,6 +360,19 @@ class SymbolBackend:
         self, dexpi_class: str, strict: Optional[bool] = None
     ) -> Optional[Dict[str, Any]]:
         """Get symbol info for a DEXPI equipment class.
+
+        REFACTORED: Uses SymbolRegistry.get_by_dexpi_class() when available.
+        Falls back to _FALLBACK_CLASS_MAP for basic symbols.
+
+        Lookup order:
+        1. Exact dexpi_class match in SymbolRegistry (excluding Detail/Origo)
+        2. Case-insensitive match
+        3. Fuzzy search (last resort)
+        4. Fallback map for basic shapes
+        5. Return placeholder
+
+        Note: Detail/Origo category symbols are excluded because they contain
+        gridlines, dimensions, and annotations that render poorly in FreeCAD.
 
         Args:
             dexpi_class: DEXPI class name (e.g., 'CentrifugalPump', 'Tank')
@@ -321,37 +382,91 @@ class SymbolBackend:
             Symbol definition dictionary
 
         Raises:
-            SymbolNotFoundError: If strict=True and no symbol found for class
+            SymbolNotFoundError: If strict=True and no symbol found
         """
         use_strict = strict if strict is not None else self._strict
 
-        # Look up symbol ID from class mapping
-        symbol_id = _CLASS_TO_SYMBOL.get(dexpi_class)
+        # Try SymbolRegistry first (has the 94 dexpi_class mappings)
+        if _SYMBOL_REGISTRY:
+            try:
+                from vendor.core.symbols import SymbolSource, SymbolCategory
 
-        if symbol_id:
-            symbol = self.get_symbol(symbol_id, strict=False)
+                # Categories to exclude (contain gridlines/dimensions/annotations)
+                excluded_categories = {SymbolCategory.DETAIL, SymbolCategory.ORIGO}
+
+                def _get_filtered_symbol(class_name: str):
+                    """Get symbol for class, preferring main folder over Detail/Origo."""
+                    # Get list of symbol IDs for this class
+                    symbol_ids = _SYMBOL_REGISTRY._dexpi_map.get(class_name, [])
+                    if not symbol_ids:
+                        return None
+
+                    # Get SymbolInfo objects
+                    symbols = [
+                        _SYMBOL_REGISTRY._symbols[sid]
+                        for sid in symbol_ids
+                        if sid in _SYMBOL_REGISTRY._symbols
+                    ]
+
+                    # Filter out Detail/Origo symbols (prefer clean main folder versions)
+                    main_symbols = [s for s in symbols if s.category not in excluded_categories]
+
+                    # Return first main symbol, or first any if none in main folder
+                    if main_symbols:
+                        return main_symbols[0]
+                    elif symbols:
+                        return symbols[0]
+                    return None
+
+                # 1. Exact match - get filtered symbol
+                symbol_info = _get_filtered_symbol(dexpi_class)
+                if symbol_info:
+                    return self.registry.get(symbol_info.symbol_id)
+
+                # 2. Try without "Custom" prefix
+                if dexpi_class.startswith("Custom"):
+                    base_class = dexpi_class[6:]
+                    symbol_info = _get_filtered_symbol(base_class)
+                    if symbol_info:
+                        return self.registry.get(symbol_info.symbol_id)
+
+                # 3. Fuzzy search (last resort)
+                matches = _SYMBOL_REGISTRY.search(dexpi_class)
+                if matches:
+                    # Filter fuzzy results too
+                    main_matches = [s for s in matches if s.category not in excluded_categories]
+                    best_match = main_matches[0] if main_matches else matches[0]
+                    _logger.debug(
+                        "Fuzzy match for '%s' -> '%s'",
+                        dexpi_class, best_match.symbol_id
+                    )
+                    return self.registry.get(best_match.symbol_id)
+
+            except Exception as exc:
+                _logger.debug("SymbolRegistry lookup failed: %s", exc)
+
+        # 4. Fallback to basic shapes
+        fallback_id = _FALLBACK_CLASS_MAP.get(dexpi_class)
+        if fallback_id:
+            symbol = DEFAULT_SYMBOLS.get(fallback_id)
             if symbol:
+                _logger.debug(
+                    "Using fallback symbol '%s' for class '%s'",
+                    fallback_id, dexpi_class
+                )
                 return symbol
-
-        # Try generic lookup by normalizing class name
-        normalized = dexpi_class.lower().replace("_", "")
-        for class_name, sid in _CLASS_TO_SYMBOL.items():
-            if class_name.lower().replace("_", "") == normalized:
-                symbol = self.get_symbol(sid, strict=False)
-                if symbol:
-                    return symbol
 
         # No symbol found
         if use_strict:
             raise SymbolNotFoundError(
                 f"class:{dexpi_class}",
-                available_symbols=list(_CLASS_TO_SYMBOL.keys()),
+                available_symbols=list(_SYMBOL_REGISTRY._dexpi_map.keys())[:20]
+                if _SYMBOL_REGISTRY else list(_FALLBACK_CLASS_MAP.keys()),
             )
 
-        # Return a generic placeholder
+        # 5. Return placeholder
         _logger.warning(
-            "No symbol found for DEXPI class '%s'. Using placeholder.\n"
-            "To add this symbol, update _CLASS_TO_SYMBOL mapping or add to registry.",
+            "No symbol found for DEXPI class '%s'. Using placeholder.",
             dexpi_class,
         )
         return {
@@ -360,8 +475,29 @@ class SymbolBackend:
             "width": 40,
             "height": 40,
             "ports": [],
-            "_placeholder": True,  # Mark as placeholder for consumers
+            "_placeholder": True,
         }
+
+    def get_svg_path(self, symbol_id: str) -> Optional[str]:
+        """Get the full path to the SVG file for a symbol.
+
+        Args:
+            symbol_id: Symbol ID (e.g., 'PP001A')
+
+        Returns:
+            Full path to SVG file, or None if not found
+        """
+        if _SYMBOL_REGISTRY:
+            path = _SYMBOL_REGISTRY.get_symbol_path(symbol_id)
+            if path:
+                return str(path)
+
+        # Try from our converted registry
+        symbol = self.registry.get(symbol_id)
+        if symbol and symbol.get("svg_path"):
+            return symbol["svg_path"]
+
+        return None
 
     def describe(self, symbol_id: str) -> str:
         """Return a short human readable description for UI usage."""
@@ -377,11 +513,8 @@ class SymbolBackend:
     def get_component_library(self) -> Dict[str, List[Dict[str, Any]]]:
         """Get the component library organized by category.
 
-        If the vendored ComponentRegistry is available, uses the full 272
-        component definitions. Otherwise falls back to the built-in mapping.
-
         Returns:
-            Dictionary with category names as keys and lists of components as values
+            Dictionary with category names as keys and lists of components
         """
         library: Dict[str, List[Dict[str, Any]]] = {
             "Equipment": [],
@@ -390,7 +523,7 @@ class SymbolBackend:
             "Instrumentation": [],
         }
 
-        # Use ComponentRegistry if available for full 272-class coverage
+        # Use ComponentRegistry if available
         if _COMPONENT_REGISTRY:
             try:
                 from vendor.core.components import ComponentType, ComponentCategory
@@ -408,7 +541,6 @@ class SymbolBackend:
                         "connection_count": defn.connection_count,
                     }
 
-                    # Categorize based on ComponentType
                     if defn.component_type == ComponentType.EQUIPMENT:
                         library["Equipment"].append(entry)
                     elif defn.component_type == ComponentType.PIPING:
@@ -419,9 +551,8 @@ class SymbolBackend:
                     elif defn.component_type == ComponentType.INSTRUMENTATION:
                         library["Instrumentation"].append(entry)
 
-                _logger.info(
-                    "Component library from ComponentRegistry: %d equipment, %d valves, "
-                    "%d piping, %d instrumentation",
+                _logger.debug(
+                    "Component library: %d equipment, %d valves, %d piping, %d instrumentation",
                     len(library["Equipment"]),
                     len(library["Valves"]),
                     len(library["Piping"]),
@@ -432,42 +563,25 @@ class SymbolBackend:
             except Exception as exc:
                 _logger.warning("Failed to build library from ComponentRegistry: %s", exc)
 
-        # Fallback to hardcoded mapping
-        for class_name, symbol_id in _CLASS_TO_SYMBOL.items():
-            symbol = self.get_symbol(symbol_id, strict=False)
+        # Fallback to basic symbols
+        for class_name, symbol_id in _FALLBACK_CLASS_MAP.items():
+            symbol = DEFAULT_SYMBOLS.get(symbol_id)
             if symbol:
                 entry = {
                     "class": class_name,
                     "symbol_id": symbol_id,
                     "name": symbol.get("name", class_name),
-                    "has_symbol": not symbol.get("_placeholder", False),
+                    "has_symbol": True,
                 }
                 if "Valve" in class_name:
                     library["Valves"].append(entry)
-                elif class_name in ("Transmitter", "Indicator", "Controller"):
-                    library["Instrumentation"].append(entry)
                 else:
                     library["Equipment"].append(entry)
-
-        # Log summary of available symbols
-        total = sum(len(v) for v in library.values())
-        with_symbols = sum(
-            1 for cat in library.values() for entry in cat if entry.get("has_symbol")
-        )
-        if with_symbols < total:
-            _logger.info(
-                "Component library: %d/%d classes have symbols defined. "
-                "Others will use placeholders.",
-                with_symbols,
-                total,
-            )
 
         return library
 
     def get_component_definition(self, dexpi_class: str) -> Optional[Dict[str, Any]]:
         """Get the full component definition for a DEXPI class.
-
-        Uses the vendored ComponentRegistry if available.
 
         Args:
             dexpi_class: DEXPI class name or SFILES alias
@@ -480,7 +594,6 @@ class SymbolBackend:
 
         defn = _COMPONENT_REGISTRY.get_by_alias(dexpi_class.lower())
         if not defn:
-            # Try as class name
             for d in _COMPONENT_REGISTRY._definitions.values():
                 if d.dexpi_class.__name__ == dexpi_class:
                     defn = d
@@ -514,5 +627,14 @@ def get_component_registry():
 
     Returns None if not available.
     """
-    _load_symbol_registry()
+    _load_registries()
     return _COMPONENT_REGISTRY
+
+
+def get_symbol_registry():
+    """Get the vendored SymbolRegistry singleton.
+
+    Returns None if not available.
+    """
+    _load_registries()
+    return _SYMBOL_REGISTRY

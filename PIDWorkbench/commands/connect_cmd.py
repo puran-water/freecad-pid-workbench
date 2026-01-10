@@ -13,7 +13,7 @@ import logging
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from .. import freecad_available, gui_available
+from .. import freecad_available, gui_available, get_icon_path
 
 _logger = logging.getLogger(__name__)
 
@@ -253,7 +253,7 @@ class PIDConnectCommand:
         return {
             "MenuText": "Connect Ports",
             "ToolTip": "Create a piping line between two selected ports",
-            "Pixmap": "PIDConnect.svg",
+            "Pixmap": get_icon_path("PIDConnect.svg"),
         }
 
     def IsActive(self):  # pragma: no cover - FreeCAD runtime hook

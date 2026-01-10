@@ -44,6 +44,24 @@
 - `PIDProjectViewProvider.claimChildren()` returns Components + Lines for tree hierarchy.
 - `PIDComponentViewProvider.claimChildren()` returns Ports for nested tree display.
 
+### 2D SVG Symbol Rendering (Phase 3)
+- **Architecture**: Coin3D SoLineSet for 2D symbol paths added directly to active view's scene graph.
+- **Why not addDisplayMode()**: FreeCAD's `addDisplayMode()` doesn't properly render LineSet for App::FeaturePython objects.
+- **Scene graph timing**: Subclasses MUST call `_add_to_scene()` AFTER setting up geometry children, not before.
+- **SVGRenderer** (`backend/svg_renderer.py`): Loads SVG files, parses paths via `svgpathtools`, converts to Coin3D coordinates.
+- **Symbol lookup**: `SymbolBackend.get_symbol_for_class()` uses `SymbolRegistry.get_by_dexpi_class()` with source preference (DISC > NOAKA).
+- **Fallback**: Components without mapped symbols render as simple rectangles.
+
+### View Provider Node Structure
+```
+SoSeparator (default_mode)
+├── SoTransform (position/rotation)
+├── SoDrawStyle (line width)
+├── SoBaseColor (line color)
+├── SoCoordinate3 (SVG path points)
+└── SoLineSet (polyline rendering)
+```
+
 ## Layout System
 - LayoutBackend short-circuits when equipment already has positions.
 - Spring (force-directed) layout as fallback when ELK unavailable.
